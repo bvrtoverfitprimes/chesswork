@@ -3,7 +3,85 @@
 <head>
   <meta charset="utf-8">
   <title>Play Birbal</title>
+  <style>
+    body { font-family: Arial, sans-serif; }
+    table { border-collapse: collapse; }
+    td { width: 60px; height: 60px; padding: 0; font-size: 44px; line-height: 1; text-align: center; background: #eee; cursor: default; user-select: none; }
+    td.dark { background: #aaa; }
+    td.selected { outline: 3px solid; outline-offset: -3px; }
+  </style>
 </head>
 <body>
+  <p id="top"></p>
+  <table id="board"></table>
+  <p id="bottom"></p>
+  <button id="reset">Reset</button>
+  <button id="flip">Flip board</button>
+  <p><textarea id="moves" aria-label="Moves (PGN)" rows="6" cols="60" readonly></textarea></p>
+
+  <script src="engine/birbal.js"></script>
+  <script type="module">
+    import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
+
+    const $ = id => document.getElementById(id);
+    // \uFE0E keeps the pieces as text instead of emoji.
+    const glyphs = { wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙", bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟" };
+
+    let game, selected, flipped = false;
+
+    function reset() {
+      game = new Chess();
+      selected = null;
+      draw();
+    }
+
+    function draw() {
+      const order = [0, 1, 2, 3, 4, 5, 6, 7];
+      if (flipped) order.reverse();
+      $("top").textContent = flipped ? "Player" : "Birbal";
+      $("bottom").textContent = flipped ? "Birbal" : "Player";
+      $("moves").value = pgn();
+      $("board").replaceChildren(...order.map(row => {
+        const tr = document.createElement("tr");
+        for (const col of order) {
+          const square = "abcdefgh"[col] + (8 - row);
+          const piece = game.get(square);
+          const td = tr.insertCell();
+          td.id = square;
+          td.classList.toggle("dark", (row + col) % 2 === 1);
+          td.classList.toggle("selected", square === selected);
+          if (piece) td.textContent = glyphs[piece.color + piece.type] + "\uFE0E";
+          td.onclick = () => click(square);
+        }
+        return tr;
+      }));
+    }
+
+    function click(square) {
+      const move = selected && game.moves({ square: selected, verbose: true }).find(m => m.to === square);
+      if (move) {
+        const promotion = move.promotion && prompt("Promote to q, r, b or n:", "q")?.trim().toLowerCase();
+        if (!move.promotion || ["q", "r", "b", "n"].includes(promotion)) {
+          game.move({ from: selected, to: square, promotion });
+          if (!game.isGameOver()) game.move(birbal(game.moves()));
+        }
+        selected = null;
+      } else {
+        selected = square !== selected && game.get(square)?.color === game.turn() ? square : null;
+      }
+      draw();
+    }
+
+    function pgn() {
+      const moves = game.history().map((move, i) => i % 2 ? move : `${i / 2 + 1}. ${move}`);
+      if (game.isCheckmate()) moves.push(game.turn() === "w" ? "0-1" : "1-0");
+      else if (game.isGameOver()) moves.push("1/2-1/2");
+      return moves.join(" ");
+    }
+
+    $("reset").onclick = reset;
+    $("flip").onclick = () => { flipped = !flipped; draw(); };
+    reset();
+  </script>
 </body>
 </html>
