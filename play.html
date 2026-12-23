@@ -33,21 +33,35 @@
 
   <script src="engine/birbal.js"></script>
   <script type="module">
-    import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
-
     const $ = id => document.getElementById(id);
-    const glyphs = { wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙", bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟" };
+    const glyphs = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
 
     const thinkingTime = 1000;
     const lineCount = 3;
     const engine = await Birbal();
 
-    let game, selected, lines, depth, side = "w";
+    let moves, names, position, selected, lines, depth, side = "w";
 
-    function reset() {
-      game = new Chess();
-      forget();
-      play();
+    function ask(name, ...values) {
+      const types = values.map(value => typeof value);
+      return engine.ccall(name, "string", ["string", ...types], [`startpos moves ${moves.join(" ")}`, ...values]).trimEnd().split("\n");
+    }
+
+    function update() {
+      const [squares, turn, check, result, legal = ""] = ask("inspect");
+      position = { squares, turn, check: check === "check", result, over: result !== "*", legal: legal.split(" ") };
+    }
+
+    function add(move) {
+      names.push(move === "--" ? move : ask("nameMove", move)[0]);
+      moves.push(move);
+      update();
+    }
+
+    function takeBack(count) {
+      moves.length -= count;
+      names.length -= count;
+      update();
     }
 
     function forget() {
@@ -55,54 +69,52 @@
       depth = "-";
     }
 
+    function reset() {
+      moves = [];
+      names = [];
+      forget();
+      update();
+      play();
+    }
+
     function birbalMove() {
-      const moves = game.history({ verbose: true });
-      const skipped = moves.findLastIndex(move => move.san === "--");
-      const start = skipped < 0 ? "startpos" : `fen ${moves[skipped].after}`;
-      const played = moves.slice(skipped + 1).map(move => move.lan).join(" ");
-      const answer = engine.ccall("think", "string", ["string", "number", "number"], [`${start} moves ${played}`, thinkingTime, lineCount]);
-      const [reached, ...rest] = answer.trim().split("\n");
+      const [reached, ...rest] = ask("think", thinkingTime, lineCount);
       const found = rest.map(line => line.split(" "));
       depth = reached;
-      lines = found.map(([kind, value, , ...moves]) => `${evalText(kind, Number(value))} ${sanLine(moves)}`);
-      return found[0][3];
+      lines = found.map(([kind, value, , ...line]) => `${evalText(kind, Number(value))} ${line.join(" ")}`);
+      return found[0][2];
     }
 
     function evalText(kind, value) {
-      const score = game.turn() === "w" ? value : -value;
+      const score = position.turn === "w" ? value : -value;
       const sign = score > 0 ? "+" : score < 0 ? "-" : "";
       return sign + (kind === "mate" ? `M${Math.abs(score)}` : (Math.abs(score) / 100).toFixed(2));
-    }
-
-    function sanLine(moves) {
-      const copy = new Chess(game.fen());
-      return moves.map(move => copy.move(move).san).join(" ");
     }
 
     function play() {
       selected = null;
       draw();
-      if (game.isGameOver() || game.turn() === side) return;
+      if (position.over || position.turn === side) return;
       setTimeout(() => {
-        if (game.isGameOver() || game.turn() === side) return;
-        game.move(birbalMove());
+        if (position.over || position.turn === side) return;
+        add(birbalMove());
         draw();
       }, 50);
     }
 
     function swap() {
       side = side === "w" ? "b" : "w";
-      if (game.turn() !== side) {
-        if (game.history().at(-1) === "--") game.undo();
-        else if (!game.isGameOver() && !game.inCheck()) game.move("--");
+      if (position.turn !== side) {
+        if (moves.at(-1) === "--") takeBack(1);
+        else if (!position.over && !position.check) add("--");
       }
       play();
     }
 
     function undo() {
-      const count = game.turn() === side ? 2 : 1;
-      if (game.history().length < count) return;
-      for (let i = 0; i < count; i++) game.undo();
+      const count = position.turn === side ? 2 : 1;
+      if (moves.length < count) return;
+      takeBack(count);
       forget();
       play();
     }
@@ -122,37 +134,39 @@
         const tr = document.createElement("tr");
         for (const col of order) {
           const square = "abcdefgh"[col] + (8 - row);
-          const piece = game.get(square);
+          const piece = position.squares[(7 - row) * 8 + col];
           const td = tr.insertCell();
           td.id = square;
           td.classList.toggle("dark", (row + col) % 2 === 1);
           td.classList.toggle("selected", square === selected);
-          if (piece) td.textContent = glyphs[piece.color + piece.type] + "\uFE0E";
+          if (piece !== ".") td.textContent = glyphs[piece] + "\uFE0E";
           td.onclick = () => click(square);
         }
         return tr;
       }));
     }
 
+    function owner(square) {
+      const piece = position.squares["abcdefgh".indexOf(square[0]) + 8 * (square[1] - 1)];
+      return piece === "." ? null : piece === piece.toUpperCase() ? "w" : "b";
+    }
+
     function click(square) {
-      const move = selected && game.moves({ square: selected, verbose: true }).find(m => m.to === square);
+      const move = selected && !position.over && position.legal.find(move => move.startsWith(selected + square));
       if (move) {
-        const promotion = move.promotion && prompt("Promote to q, r, b or n:", "q")?.trim().toLowerCase();
-        if (!move.promotion || ["q", "r", "b", "n"].includes(promotion)) {
-          game.move({ from: selected, to: square, promotion });
-        }
+        const promotion = move[4] ? prompt("Promote to q, r, b or n:", "q")?.trim().toLowerCase() : "";
+        if (!move[4] || ["q", "r", "b", "n"].includes(promotion)) add(selected + square + promotion);
         play();
       } else {
-        selected = square !== selected && game.get(square)?.color === side ? square : null;
+        selected = square !== selected && owner(square) === side ? square : null;
         draw();
       }
     }
 
     function pgn() {
-      const moves = game.history().map((move, i) => i % 2 ? move : `${i / 2 + 1}. ${move}`);
-      if (game.isCheckmate()) moves.push(game.turn() === "w" ? "0-1" : "1-0");
-      else if (game.isGameOver()) moves.push("1/2-1/2");
-      return moves.join(" ");
+      const text = names.map((name, i) => i % 2 ? name : `${i / 2 + 1}. ${name}`);
+      if (position.over) text.push(position.result);
+      return text.join(" ");
     }
 
     $("reset").onclick = reset;
