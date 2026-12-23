@@ -15,7 +15,6 @@ Birbal uses a hand-crafted evaluation (HCE) and will evolve from there. The firs
 - **Search:** alpha-beta with pruning, move ordering and a memory of seen positions
 - **Evaluation:** material, piece placement, mobility, pawns, king safety and threats
 - **Browser play:** the same C++ engine compiled to WebAssembly
-- **Principle:** YAGNI. The simplest clean solution wins
 
 </details>
 
