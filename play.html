@@ -11,7 +11,7 @@
     #side { font-size: 24px; background: linear-gradient(#aaa, #aaa) left / 50% 100% no-repeat #eee; }
     #side[aria-checked="false"] { background-position: right; }
     #side span { display: inline-block; width: 50%; }
-    details { max-width: 480px; }
+    #lines { white-space: nowrap; }
     td.dark { background: #aaa; }
     td.selected { outline: 3px solid; outline-offset: -3px; }
   </style>
@@ -22,6 +22,7 @@
   <p>Player</p>
   <button id="reset">Reset</button>
   <button id="side" role="switch" aria-label="Play as white"><span>♙&#xFE0E;</span><span>♟&#xFE0E;</span></button>
+  <button id="undo">Undo</button>
   <p><textarea id="moves" aria-label="Moves (PGN)" rows="6" cols="60" readonly></textarea></p>
   <details>
     <summary>Lines</summary>
@@ -89,6 +90,14 @@
       play();
     }
 
+    function undo() {
+      const count = game.turn() === side ? 2 : 1;
+      if (game.history().length < count) return;
+      for (let i = 0; i < count; i++) game.undo();
+      lines = [];
+      play();
+    }
+
     function draw() {
       const order = [0, 1, 2, 3, 4, 5, 6, 7];
       if (side === "b") order.reverse();
@@ -138,6 +147,7 @@
 
     $("reset").onclick = reset;
     $("side").onclick = swap;
+    $("undo").onclick = undo;
     reset();
   </script>
 </body>
