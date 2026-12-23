@@ -6,8 +6,6 @@ A serious amateur attempt at a chess engine.
 
 Open `play.html` in a browser to play.
 
-Birbal uses a hand-crafted evaluation (HCE) and will evolve from there. The first target is 3190 Elo.
-
 <details>
 <summary><b>Architecture</b></summary>
 
