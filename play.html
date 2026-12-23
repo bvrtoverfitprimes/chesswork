@@ -43,6 +43,13 @@
       draw();
     }
 
+    function swap() {
+      side = side === "w" ? "b" : "w";
+      if (game.history().at(-1) === "--") game.undo();
+      else if (!game.isGameOver() && !game.inCheck()) game.move("--");
+      play();
+    }
+
     function draw() {
       const order = [0, 1, 2, 3, 4, 5, 6, 7];
       if (side === "b") order.reverse();
@@ -86,7 +93,7 @@
     }
 
     $("reset").onclick = reset;
-    $("side").onclick = () => { side = side === "w" ? "b" : "w"; play(); };
+    $("side").onclick = swap;
     reset();
   </script>
 </body>
