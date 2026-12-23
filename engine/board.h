@@ -123,10 +123,8 @@ inline void initMagics(Magic (&magics)[64], Bitboard* table, Steps steps) {
             blockers = (blockers - magic.mask) & magic.mask;
         } while (blockers);
 
-        do {
-            do magic.factor = random() & random() & random();
-            while (std::popcount(magic.mask * magic.factor >> 56) < 6);
-        } while (!fillTable(magic, entries));
+        do magic.factor = random() & random() & random();
+        while (!fillTable(magic, entries));
         table += entries.size();
     }
 }
@@ -312,10 +310,10 @@ struct Board {
         const Bitboard evasions = checkers ? checkers | between[kingSquare][lowest(checkers)] : ~0ULL;
 
         Bitboard pinned = 0;
-        Bitboard snipers = enemy & ((rookAttacks(kingSquare, enemy) & (pieces[Rook] | pieces[Queen]))
+        Bitboard pinners = enemy & ((rookAttacks(kingSquare, enemy) & (pieces[Rook] | pieces[Queen]))
                                   | (bishopAttacks(kingSquare, enemy) & (pieces[Bishop] | pieces[Queen])));
-        while (snipers) {
-            Bitboard blockers = between[kingSquare][popLowest(snipers)] & own;
+        while (pinners) {
+            Bitboard blockers = between[kingSquare][popLowest(pinners)] & own;
             if (std::popcount(blockers) == 1) pinned |= blockers;
         }
         auto allowed = [&](int from) { return pinned & bit(from) ? evasions & line[kingSquare][from] : evasions; };

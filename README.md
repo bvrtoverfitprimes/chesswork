@@ -2,7 +2,7 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 01.00 · **Language:** C++ · **Status:** plays full games
+**Version:** 01.01 · **Language:** C++ · **Status:** plays full games
 
 Open `play.html` in a browser to play (needs an internet connection).
 

@@ -44,9 +44,26 @@ struct Limits {
     std::uint64_t nodes = UINT64_MAX;
 };
 
+struct Line {
+    int score;
+    std::vector<Move> moves;
+
+    std::string text() const {
+        std::string text = "cp " + std::to_string(score);
+        if (std::abs(score) >= mateRange) {
+            const int movesLeft = (mate - std::abs(score) + 1) / 2;
+            text = (score > 0 ? "mate " : "mate -") + std::to_string(movesLeft);
+        }
+        text += " pv";
+        for (Move move : moves) text += ' ' + move.text();
+        return text;
+    }
+};
+
 class Search {
 public:
     std::atomic<bool> stopped = false;
+    std::vector<Line> lines;
 
     Search() : table(tableSize) {
         for (int depth = 1; depth < 64; ++depth)
@@ -56,37 +73,41 @@ public:
     }
 
     void reset() {
-        std::fill(table.begin(), table.end(), Entry{});
+        std::fill(table.begin(), table.end(), Bucket{});
         std::memset(history, 0, sizeof history);
         std::memset(replies, 0, sizeof replies);
     }
 
-    Move think(const Board& board, const std::vector<std::uint64_t>& gameKeys, const Limits& chosen, bool verbose) {
+    Move think(const Board& board, const std::vector<std::uint64_t>& gameKeys, const Limits& chosen, int lineCount = 1) {
         start = std::chrono::steady_clock::now();
         limits = chosen;
         keys = gameKeys;
         nodes = 0;
+        ++age;
         for (auto& pair : killers) pair[0] = pair[1] = noMove;
 
         MoveList moves = board.moves();
         if (!moves.size) return noMove;
         best = moves.moves[0];
+        lines.clear();
+        lineCount = std::min(lineCount, moves.size);
 
-        int score = 0, stable = 0;
+        int stable = 0;
         for (int depth = 1; depth <= limits.depth; ++depth) {
             Move previous = best;
-            int last = score;
+            int last = lines.empty() ? 0 : lines[0].score;
             rootDepth = depth;
-            score = searchAround(board, depth, score);
-            if (stopped) break;
-            if (verbose) report(depth, score);
+            if (!searchLines(board, depth, lineCount)) break;
+            const int score = lines[0].score;
+            if (lineCount == 1) report(depth);
+            else best = lines[0].moves[0];
 
             stable = best == previous ? stable + 1 : 0;
             double scale = std::max(0.6, 1.3 - 0.1 * stable) + std::clamp((last - score) / 100.0, 0.0, 0.7);
             if (elapsed() >= double(limits.soft) * scale) break;
             if (limits.soft != INT64_MAX && (moves.size == 1 || mate - std::abs(score) < depth)) break;
         }
-        return best;
+        return lineCount > 1 && !lines.empty() ? lines[0].moves[0] : best;
     }
 
 private:
@@ -98,17 +119,24 @@ private:
         std::int16_t score = 0;
         std::int8_t depth = 0;
         Bound bound = None;
+        std::uint8_t age = 0;
     };
 
-    static constexpr std::size_t tableSize = 1 << 21;
+    struct Bucket { Entry deepest, latest; };
+
+    static constexpr std::size_t tableSize = 1 << 20;
     static constexpr int historyLimit = 16384;
 
-    std::vector<Entry> table;
+    std::vector<Bucket> table;
+    std::uint8_t age = 0;
     std::vector<std::uint64_t> keys;
     std::int16_t history[2][64][64];
     std::int16_t replies[6][64][6][64];
     Move killers[maxPly][2];
     Move path[maxPly];
+    Move variation[maxPly][maxPly];
+    int variationSize[maxPly] = {};
+    std::vector<Move> excluded;
     Piece moved[maxPly];
     int evals[maxPly];
     int reductions[64][64] = {};
@@ -122,13 +150,30 @@ private:
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     }
 
-    void report(int depth, int score) const {
+    void report(int depth) const {
         std::int64_t time = elapsed();
-        std::cout << "info depth " << depth << " score ";
-        if (std::abs(score) >= mateRange) std::cout << "mate " << (score > 0 ? mate - score + 1 : -mate - score) / 2;
-        else std::cout << "cp " << score;
-        std::cout << " nodes " << nodes << " nps " << nodes * 1000 / std::uint64_t(time + 1)
-                  << " time " << time << " pv " << best.text() << std::endl;
+        std::cout << "info depth " << depth << " nodes " << nodes << " nps " << nodes * 1000 / std::uint64_t(time + 1)
+                  << " time " << time << " score " << lines[0].text() << std::endl;
+    }
+
+    bool searchLines(const Board& board, int depth, int count) {
+        std::vector<Line> found;
+        excluded.clear();
+        for (int i = 0; i < count; ++i) {
+            int score = searchAround(board, depth, i < int(lines.size()) ? lines[i].score : 0);
+            if (stopped) return false;
+            found.push_back({score, {variation[0], variation[0] + variationSize[0]}});
+            excluded.push_back(variation[0][0]);
+        }
+        std::stable_sort(found.begin(), found.end(), [](const Line& a, const Line& b) { return a.score > b.score; });
+        lines = found;
+        return true;
+    }
+
+    void extendVariation(Move move, int ply) {
+        variation[ply][0] = move;
+        std::copy_n(variation[ply + 1], variationSize[ply + 1], variation[ply] + 1);
+        variationSize[ply] = variationSize[ply + 1] + 1;
     }
 
     bool outOfTime() {
@@ -157,10 +202,17 @@ private:
     }
 
     void store(const Board& board, Move move, int score, int depth, Bound bound, int ply) {
-        Entry& entry = table[board.key & (tableSize - 1)];
-        if (entry.key == board.key && bound != Exact && depth < entry.depth - 3) return;
-        if (move == noMove && entry.key == board.key) move = entry.move;
-        entry = {board.key, move, std::int16_t(toTable(score, ply)), std::int8_t(depth), bound};
+        if (move == noMove) move = lookUp(board).move;
+        Bucket& bucket = table[board.key & (tableSize - 1)];
+        const bool replaceDeepest = bucket.deepest.age != age || depth >= bucket.deepest.depth;
+        Entry& entry = replaceDeepest ? bucket.deepest : bucket.latest;
+        entry = {board.key, move, std::int16_t(toTable(score, ply)), std::int8_t(depth), bound, age};
+    }
+
+    Entry lookUp(const Board& board) const {
+        const Bucket& bucket = table[board.key & (tableSize - 1)];
+        if (bucket.deepest.key == board.key) return bucket.deepest;
+        return bucket.latest.key == board.key ? bucket.latest : Entry{};
     }
 
     static void adjust(std::int16_t& value, int bonus) {
@@ -227,6 +279,7 @@ private:
     }
 
     int search(const Board& board, int alpha, int beta, int depth, int ply) {
+        variationSize[ply] = 0;
         const bool inCheck = board.inCheck();
         if (depth <= 0 && !inCheck) return quiesce(board, alpha, beta, ply);
         if (outOfTime()) return 0;
@@ -242,8 +295,8 @@ private:
             if (alpha >= beta) return alpha;
         }
 
-        const Entry entry = table[board.key & (tableSize - 1)];
-        const bool known = entry.key == board.key && entry.bound != None;
+        const Entry entry = lookUp(board);
+        const bool known = entry.bound != None;
         const Move first = known ? entry.move : noMove;
         if (known && !wide && entry.depth >= depth && board.halfmoves < 90) {
             int score = fromTable(entry.score, ply);
@@ -272,6 +325,10 @@ private:
 
         MoveList moves = board.moves();
         if (!moves.size) return inCheck ? ply - mate : 0;
+        if (ply == 0) {
+            auto skip = [&](Move move) { return std::find(excluded.begin(), excluded.end(), move) != excluded.end(); };
+            moves.size = int(std::remove_if(moves.moves, moves.moves + moves.size, skip) - moves.moves);
+        }
         int scores[256];
         scoreMoves(board, moves, scores, first, ply);
 
@@ -286,7 +343,7 @@ private:
 
             if (ply > 0 && top > -mateRange && !inCheck && board.hasPieces(board.turn)) {
                 if (quiet && depth <= 7) {
-                    if (tried.size >= (4 + depth * depth) / (improving ? 1 : 2)) continue;
+                    if (tried.size >= 3 + depth * (depth + 3) * (improving ? 4 : 2) / 5) continue;
                     if (eval + 100 + 90 * depth <= alpha) continue;
                 }
                 if (depth <= 6 && scores[i] < 800'000 && exchange(board, move) < (quiet ? -50 : -100) * depth) continue;
@@ -319,7 +376,8 @@ private:
                 if (score > alpha) {
                     alpha = score;
                     topMove = move;
-                    if (ply == 0) best = move;
+                    if (wide) extendVariation(move, ply);
+                    if (ply == 0 && excluded.empty()) best = move;
                 }
             }
             if (alpha >= beta) {
@@ -337,17 +395,19 @@ private:
             if (quiet) tried.add(move);
         }
 
-        store(board, topMove, top, depth, top >= beta ? Lower : top > original ? Exact : Upper, ply);
+        if (ply > 0 || excluded.empty())
+            store(board, topMove, top, depth, top >= beta ? Lower : top > original ? Exact : Upper, ply);
         return top;
     }
 
     int quiesce(const Board& board, int alpha, int beta, int ply) {
+        variationSize[ply] = 0;
         if (outOfTime()) return 0;
         const int eval = evaluate(board);
         if (ply >= maxPly - 1) return eval;
 
-        const Entry entry = table[board.key & (tableSize - 1)];
-        const bool known = entry.key == board.key && entry.bound != None;
+        const Entry entry = lookUp(board);
+        const bool known = entry.bound != None;
         if (known) {
             int score = fromTable(entry.score, ply);
             if (beta - alpha == 1 && cutsOff(entry.bound, score, alpha, beta)) return score;

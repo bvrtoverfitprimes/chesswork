@@ -11,6 +11,7 @@
     #side { font-size: 24px; background: linear-gradient(#aaa, #aaa) left / 50% 100% no-repeat #eee; }
     #side[aria-checked="false"] { background-position: right; }
     #side span { display: inline-block; width: 50%; }
+    details { max-width: 480px; }
     td.dark { background: #aaa; }
     td.selected { outline: 3px solid; outline-offset: -3px; }
   </style>
@@ -22,6 +23,10 @@
   <button id="reset">Reset</button>
   <button id="side" role="switch" aria-label="Play as white"><span>♙&#xFE0E;</span><span>♟&#xFE0E;</span></button>
   <p><textarea id="moves" aria-label="Moves (PGN)" rows="6" cols="60" readonly></textarea></p>
+  <details>
+    <summary>Lines</summary>
+    <ol id="lines"></ol>
+  </details>
 
   <script src="engine/birbal.js"></script>
   <script type="module">
@@ -31,12 +36,14 @@
     const glyphs = { wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙", bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟" };
 
     const thinkingTime = 1000;
+    const lineCount = 3;
     const engine = await Birbal();
 
-    let game, selected, side = "w";
+    let game, selected, lines, side = "w";
 
     function reset() {
       game = new Chess();
+      lines = [];
       play();
     }
 
@@ -45,7 +52,21 @@
       const skipped = moves.findLastIndex(move => move.san === "--");
       const start = skipped < 0 ? "startpos" : `fen ${moves[skipped].after}`;
       const played = moves.slice(skipped + 1).map(move => move.lan).join(" ");
-      return engine.ccall("think", "string", ["string", "number"], [`${start} moves ${played}`, thinkingTime]);
+      const answer = engine.ccall("think", "string", ["string", "number", "number"], [`${start} moves ${played}`, thinkingTime, lineCount]);
+      const found = answer.trim().split("\n").map(line => line.split(" "));
+      lines = found.map(([kind, value, , ...moves]) => `${evalText(kind, Number(value))} ${sanLine(moves)}`);
+      return found[0][3];
+    }
+
+    function evalText(kind, value) {
+      const score = game.turn() === "w" ? value : -value;
+      const sign = score > 0 ? "+" : score < 0 ? "-" : "";
+      return sign + (kind === "mate" ? `M${Math.abs(score)}` : (Math.abs(score) / 100).toFixed(2));
+    }
+
+    function sanLine(moves) {
+      const copy = new Chess(game.fen());
+      return moves.map(move => copy.move(move).san).join(" ");
     }
 
     function play() {
@@ -73,6 +94,11 @@
       if (side === "b") order.reverse();
       $("side").ariaChecked = side === "w";
       $("moves").value = pgn();
+      $("lines").replaceChildren(...lines.map(line => {
+        const item = document.createElement("li");
+        item.textContent = line;
+        return item;
+      }));
       $("board").replaceChildren(...order.map(row => {
         const tr = document.createElement("tr");
         for (const col of order) {

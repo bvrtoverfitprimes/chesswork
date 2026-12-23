@@ -219,7 +219,7 @@ struct Evaluation {
 
         const int middle = std::min(phase, fullPhase);
         int total = (score.middle * middle + score.end * (fullPhase - middle)) / fullPhase;
-        total = total * (200 - std::min(board.halfmoves, 100)) / 200;
+        total -= total * std::clamp(board.halfmoves - 20, 0, 80) / 120;
         return board.turn == White ? total : -total;
     }
 };
@@ -291,7 +291,7 @@ void init() {
 
 #ifdef __EMSCRIPTEN__
 
-extern "C" const char* think(const char* position, int milliseconds) {
+extern "C" const char* think(const char* position, int milliseconds, int lineCount) {
     static const bool ready = (init(), true);
     static Search search;
     static std::string answer;
@@ -302,7 +302,9 @@ extern "C" const char* think(const char* position, int milliseconds) {
     Limits limits;
     limits.hard = milliseconds;
     limits.soft = milliseconds / 2;
-    answer = search.think(game.board, game.keys, limits, false).text();
+    search.think(game.board, game.keys, limits, lineCount);
+    answer.clear();
+    for (const Line& line : search.lines) answer += line.text() + '\n';
     return answer.c_str();
 }
 
@@ -322,7 +324,7 @@ int main() {
         std::istringstream input(text);
         std::string command;
         input >> command;
-        if (command == "uci") std::cout << "id name Birbal 01.00\nid author Himaghna\nuciok" << std::endl;
+        if (command == "uci") std::cout << "id name Birbal 01.01\nid author Himaghna\nuciok" << std::endl;
         else if (command == "isready") std::cout << "readyok" << std::endl;
         else if (command == "stop" || command == "quit") {
             search.stopped = true;
@@ -341,7 +343,7 @@ int main() {
             finish();
             search.stopped = false;
             worker = std::thread([game, limits = parseLimits(input, game.board.turn)] {
-                Move move = search.think(game.board, game.keys, limits, true);
+                Move move = search.think(game.board, game.keys, limits);
                 std::cout << "bestmove " << (move == noMove ? "0000" : move.text()) << std::endl;
             });
         }
