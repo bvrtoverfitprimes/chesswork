@@ -8,7 +8,9 @@
     table { border-collapse: collapse; }
     td { width: 60px; height: 60px; padding: 0; font-size: 44px; line-height: 1; text-align: center; background: #eee; cursor: default; user-select: none; }
     button { width: 80px; height: 40px; padding: 0; vertical-align: top; }
-    #side { font-size: 24px; background: linear-gradient(#aaa, #aaa) left / 50% 100% no-repeat #eee; }
+    #side, #undo { font-size: 24px; }
+    #undo { width: 40px; }
+    #side { background: linear-gradient(#aaa, #aaa) left / 50% 100% no-repeat #eee; }
     #side[aria-checked="false"] { background-position: right; }
     #side span { display: inline-block; width: 50%; }
     #lines { white-space: nowrap; }
@@ -17,12 +19,12 @@
   </style>
 </head>
 <body>
-  <p>Birbal</p>
+  <p>Birbal&emsp;Depth: <span id="depth"></span></p>
   <table id="board"></table>
   <p>Player</p>
   <button id="reset">Reset</button>
   <button id="side" role="switch" aria-label="Play as white"><span>♙&#xFE0E;</span><span>♟&#xFE0E;</span></button>
-  <button id="undo">Undo</button>
+  <button id="undo" aria-label="Undo">↶</button>
   <p><textarea id="moves" aria-label="Moves (PGN)" rows="6" cols="60" readonly></textarea></p>
   <details>
     <summary>Lines</summary>
@@ -40,12 +42,17 @@
     const lineCount = 3;
     const engine = await Birbal();
 
-    let game, selected, lines, side = "w";
+    let game, selected, lines, depth, side = "w";
 
     function reset() {
       game = new Chess();
-      lines = [];
+      forget();
       play();
+    }
+
+    function forget() {
+      lines = [];
+      depth = "-";
     }
 
     function birbalMove() {
@@ -54,7 +61,9 @@
       const start = skipped < 0 ? "startpos" : `fen ${moves[skipped].after}`;
       const played = moves.slice(skipped + 1).map(move => move.lan).join(" ");
       const answer = engine.ccall("think", "string", ["string", "number", "number"], [`${start} moves ${played}`, thinkingTime, lineCount]);
-      const found = answer.trim().split("\n").map(line => line.split(" "));
+      const [reached, ...rest] = answer.trim().split("\n");
+      const found = rest.map(line => line.split(" "));
+      depth = reached;
       lines = found.map(([kind, value, , ...moves]) => `${evalText(kind, Number(value))} ${sanLine(moves)}`);
       return found[0][3];
     }
@@ -94,7 +103,7 @@
       const count = game.turn() === side ? 2 : 1;
       if (game.history().length < count) return;
       for (let i = 0; i < count; i++) game.undo();
-      lines = [];
+      forget();
       play();
     }
 
@@ -102,6 +111,7 @@
       const order = [0, 1, 2, 3, 4, 5, 6, 7];
       if (side === "b") order.reverse();
       $("side").ariaChecked = side === "w";
+      $("depth").textContent = depth;
       $("moves").value = pgn();
       $("lines").replaceChildren(...lines.map(line => {
         const item = document.createElement("li");

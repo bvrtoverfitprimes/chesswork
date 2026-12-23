@@ -64,6 +64,7 @@ class Search {
 public:
     std::atomic<bool> stopped = false;
     std::vector<Line> lines;
+    int depthReached = 0;
 
     Search() : table(tableSize) {
         for (int depth = 1; depth < 64; ++depth)
@@ -90,6 +91,7 @@ public:
         if (!moves.size) return noMove;
         best = moves.moves[0];
         lines.clear();
+        depthReached = 0;
         lineCount = std::min(lineCount, moves.size);
 
         int stable = 0;
@@ -167,6 +169,7 @@ private:
         }
         std::stable_sort(found.begin(), found.end(), [](const Line& a, const Line& b) { return a.score > b.score; });
         lines = found;
+        depthReached = depth;
         return true;
     }
 

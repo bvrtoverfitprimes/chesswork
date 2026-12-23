@@ -303,7 +303,7 @@ extern "C" const char* think(const char* position, int milliseconds, int lineCou
     limits.hard = milliseconds;
     limits.soft = milliseconds / 2;
     search.think(game.board, game.keys, limits, lineCount);
-    answer.clear();
+    answer = std::to_string(search.depthReached) + '\n';
     for (const Line& line : search.lines) answer += line.text() + '\n';
     return answer.c_str();
 }
