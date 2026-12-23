@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <new>
 
 int evaluate(const Board& board);
 Bitboard attackedBy(const Board& board, Color color);
@@ -61,6 +62,8 @@ inline int exchange(const Board& board, Move move) {
     return gain - leastExchange(board, move.to(), !board.turn, occupied, risk);
 }
 
+constexpr int tableMegabytes = 32;
+
 struct Limits {
     int depth = maxPly - 1;
     std::int64_t soft = INT64_MAX;
@@ -90,11 +93,20 @@ public:
     std::vector<Line> lines;
     int depthReached = 0;
 
-    Search() : table(tableSize) {
+    Search() {
+        resize(tableMegabytes);
         for (int depth = 1; depth < 64; ++depth)
             for (int index = 1; index < 64; ++index)
                 reductions[depth][index] = int(1024 * std::log(depth) * std::log(index));
         reset();
+    }
+
+    void resize(int megabytes) {
+        std::vector<Bucket>().swap(table);
+        for (std::size_t size = std::bit_floor((std::size_t(megabytes) << 20) / sizeof(Bucket)); table.empty(); size /= 2) {
+            try { table.resize(size); }
+            catch (const std::bad_alloc&) {}
+        }
     }
 
     void reset() {
@@ -115,11 +127,11 @@ public:
         ++age;
         for (auto& pair : killers) pair[0] = pair[1] = noMove;
 
+        lines.clear();
+        depthReached = 0;
         MoveList moves = board.moves();
         if (!moves.size) return noMove;
         best = moves.moves[0];
-        lines.clear();
-        depthReached = 0;
         lineCount = std::min(lineCount, moves.size);
 
         int stable = 0;
@@ -154,7 +166,6 @@ private:
 
     struct Bucket { Entry deepest, latest; };
 
-    static constexpr std::size_t tableSize = 1 << 20;
     static constexpr int historyLimit = 16384;
     static constexpr int openCapture = 5'000'000, soundCapture = 1'000'000, lossCapture = -1'000'000;
     static constexpr int correctionBits = 14, correctionSize = 1 << correctionBits, correctionScale = 64;
@@ -242,14 +253,14 @@ private:
 
     void store(const Board& board, Move move, int score, int depth, Bound bound, int ply) {
         if (move == noMove) move = lookUp(board).move;
-        Bucket& bucket = table[board.key & (tableSize - 1)];
+        Bucket& bucket = table[board.key & (table.size() - 1)];
         const bool replaceDeepest = bucket.deepest.age != age || depth >= bucket.deepest.depth;
         Entry& entry = replaceDeepest ? bucket.deepest : bucket.latest;
         entry = {board.key, move, std::int16_t(toTable(score, ply)), std::int8_t(depth), bound, age};
     }
 
     Entry lookUp(const Board& board) const {
-        const Bucket& bucket = table[board.key & (tableSize - 1)];
+        const Bucket& bucket = table[board.key & (table.size() - 1)];
         if (bucket.deepest.key == board.key) return bucket.deepest;
         return bucket.latest.key == board.key ? bucket.latest : Entry{};
     }
@@ -393,15 +404,10 @@ private:
             if (cutsOff(entry.bound, score, alpha, beta)) return score;
         }
 
-        int eval = inCheck ? -infinity : judge(board, ply);
+        const int eval = inCheck ? -infinity : judge(board, ply);
         evals[ply] = !inCheck ? eval : ply >= 2 ? evals[ply - 2] : infinity;
         if (alone) danger[ply] = attackedBy(board, !board.turn);
-        const int still = eval;
-        if (known && !inCheck) {
-            int score = fromTable(entry.score, ply);
-            if (std::abs(score) < mateRange && (entry.bound == Exact || (entry.bound == Lower) == (score > eval))) eval = score;
-        }
-        const bool improving = !inCheck && ply >= 2 && still > evals[ply - 2];
+        const bool improving = !inCheck && ply >= 2 && eval > evals[ply - 2];
 
         if (!wide && alone && !inCheck && std::abs(beta) < mateRange) {
             const int cushion = improving ? calmBase + calmSlope * depth : tenseBase + tenseSlope * depth;
@@ -531,7 +537,7 @@ private:
         }
         if (!alone) return top == -infinity ? alpha : top;
 
-        const int truth = std::clamp(still, top > original ? top : -infinity, top < beta ? top : infinity);
+        const int truth = std::clamp(eval, top > original ? top : -infinity, top < beta ? top : infinity);
         const bool winsMaterial = topMove != noMove && exchange(board, topMove) > 0;
         if (!inCheck && std::abs(top) < mateRange && !winsMaterial) learn(board, truth, depth, ply);
 
