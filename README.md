@@ -23,10 +23,10 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
-- **02.01** (elo: ~3160)**:** king safety, endgame judgement and parts of the search redesigned; fixes for draws, clocks and lone-minor endings; not tuned yet
-- **02.00** (elo: ~3050)**:** evaluation rebuilt and tuned on Birbal's own games; sharper, faster search; misses fewer mates and draws
-- **01.01** (elo: ~2740)**:** play page shows Birbal's top three lines and search depth, and can undo moves; search rules reworked
-- **01.00:** (elo: ~2390)**:** first real engine in C++, with its own search and evaluation, playable in the browser
+- **02.01** (~3160 elo)**:** king safety, endgame judgement and parts of the search redesigned; fixes for draws, clocks and lone-minor endings; not tuned yet
+- **02.00** (~3050 elo)**:** evaluation rebuilt and tuned on Birbal's own games; sharper, faster search; misses fewer mates and draws
+- **01.01** (~2740 elo)**:** play page shows Birbal's top three lines and search depth, and can undo moves; search rules reworked
+- **01.00:** (~2390 elo)**:** first real engine in C++, with its own search and evaluation, playable in the browser
 - **00.00:** playable board, with Birbal choosing random legal moves
 
 </details>
