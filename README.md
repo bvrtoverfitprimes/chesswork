@@ -4,7 +4,7 @@ A serious amateur attempt at a chess engine.
 
 **Version:** 02.00 · **Language:** C++
 
-Open `play.html` in a browser to play (needs an internet connection).
+Open `play.html` in a browser to play.
 
 Birbal uses a hand-crafted evaluation (HCE) and will evolve from there. The first target is 3190 Elo.
 
