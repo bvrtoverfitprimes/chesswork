@@ -7,7 +7,10 @@
     body { font-family: Arial, sans-serif; }
     table { border-collapse: collapse; }
     td { width: 60px; height: 60px; padding: 0; font-size: 44px; line-height: 1; text-align: center; background: #eee; cursor: default; user-select: none; }
-    #side { font-size: 24px; line-height: 1; }
+    button { width: 80px; height: 40px; padding: 0; vertical-align: top; }
+    #side { font-size: 24px; background: linear-gradient(#aaa, #aaa) left / 50% 100% no-repeat #eee; }
+    #side[aria-checked="false"] { background-position: right; }
+    #side span { display: inline-block; width: 50%; }
     td.dark { background: #aaa; }
     td.selected { outline: 3px solid; outline-offset: -3px; }
   </style>
@@ -17,7 +20,7 @@
   <table id="board"></table>
   <p>Player</p>
   <button id="reset">Reset</button>
-  <button id="side" role="switch" aria-label="Play as white"></button>
+  <button id="side" role="switch" aria-label="Play as white"><span>♙&#xFE0E;</span><span>♟&#xFE0E;</span></button>
   <p><textarea id="moves" aria-label="Moves (PGN)" rows="6" cols="60" readonly></textarea></p>
 
   <script src="engine/birbal.js"></script>
@@ -25,7 +28,6 @@
     import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
 
     const $ = id => document.getElementById(id);
-    // \uFE0E keeps the pieces as text instead of emoji.
     const glyphs = { wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙", bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟" };
 
     let game, selected, side = "w";
@@ -35,7 +37,6 @@
       play();
     }
 
-    // Birbal moves if it is its turn, then the board is redrawn.
     function play() {
       if (!game.isGameOver() && game.turn() !== side) game.move(birbal(game.moves()));
       selected = null;
@@ -45,7 +46,6 @@
     function draw() {
       const order = [0, 1, 2, 3, 4, 5, 6, 7];
       if (side === "b") order.reverse();
-      $("side").textContent = glyphs[side + "p"] + "\uFE0E";
       $("side").ariaChecked = side === "w";
       $("moves").value = pgn();
       $("board").replaceChildren(...order.map(row => {
