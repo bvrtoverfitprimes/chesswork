@@ -162,6 +162,28 @@ inline void initBoard() {
     }
 }
 
+struct Score {
+    std::int64_t both = 0;
+
+    constexpr Score() = default;
+    constexpr Score(int middle, int end) : both(std::int64_t(middle) * (1LL << 32) + end) {}
+
+    constexpr int end() const { return int(std::uint32_t(both)); }
+    constexpr int middle() const { return int((both - end()) >> 32); }
+    constexpr Score operator+(Score other) const { return both + other.both; }
+    constexpr Score operator-(Score other) const { return both - other.both; }
+    constexpr Score operator*(int factor) const { return both * factor; }
+    constexpr Score& operator+=(Score other) { return *this = *this + other; }
+
+private:
+    constexpr Score(std::int64_t both) : both(both) {}
+};
+
+constexpr Score material[] = {{85, 115}, {325, 295}, {335, 320}, {480, 540}, {970, 980}, {0, 0}};
+
+inline Score placement[2][6][64];
+constexpr int phaseWeight[] = {0, 1, 1, 2, 4, 0};
+
 constexpr std::string_view pieceLetters = "pnbrqk";
 constexpr std::string_view castlingLetters = "KQkq";
 constexpr const char* startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -208,7 +230,9 @@ struct MoveList {
 struct Board {
     Bitboard pieces[6] = {};
     Bitboard colors[2] = {};
-    std::uint64_t key = 0;
+    std::uint64_t key = 0, pawnKey = 0, sideKeys[2] = {};
+    Score placed;
+    int phase = 0;
     Piece squares[64];
     Color turn = White;
     std::uint8_t castling = 0;
@@ -383,7 +407,9 @@ private:
         pieces[piece] |= bit(square);
         colors[color] |= bit(square);
         squares[square] = piece;
-        key ^= pieceKeys[color][piece][square];
+        toggleKeys(color, piece, square);
+        placed += placement[color][piece][square];
+        phase += phaseWeight[piece];
     }
 
     void remove(Color color, int square) {
@@ -391,7 +417,16 @@ private:
         pieces[piece] ^= bit(square);
         colors[color] ^= bit(square);
         squares[square] = Empty;
-        key ^= pieceKeys[color][piece][square];
+        toggleKeys(color, piece, square);
+        placed += Score{} - placement[color][piece][square];
+        phase -= phaseWeight[piece];
+    }
+
+    void toggleKeys(Color color, Piece piece, int square) {
+        const std::uint64_t change = pieceKeys[color][piece][square];
+        key ^= change;
+        if (piece == Pawn) pawnKey ^= change;
+        else sideKeys[color] ^= change;
     }
 
     void pass() {

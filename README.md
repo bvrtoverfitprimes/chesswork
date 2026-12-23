@@ -2,7 +2,7 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 01.01 · **Language:** C++
+**Version:** 02.00 · **Language:** C++
 
 Open `play.html` in a browser to play (needs an internet connection).
 
@@ -26,6 +26,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
+- **02.00:** evaluation rebuilt and tuned on Birbal's own games; sharper, faster search; misses fewer mates and draws
 - **01.01:** play page shows Birbal's top three lines and search depth, and can undo moves; search rules reworked
 - **01.00:** first real engine in C++, with its own search and evaluation, playable in the browser
 - **00.00:** playable board, with Birbal choosing random legal moves
