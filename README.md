@@ -2,17 +2,19 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 00.00 · **Language:** C++ (00.00 is a small JavaScript placeholder) · **Status:** plays random legal moves
+**Version:** 01.00 · **Language:** C++ · **Status:** plays full games
 
 Open `play.html` in a browser to play (needs an internet connection).
 
-Birbal will start with a hand-crafted evaluation (HCE) and evolve from there. The first target is 3190 Elo.
+Birbal uses a hand-crafted evaluation (HCE) and will evolve from there. The first target is 3190 Elo.
 
 <details>
 <summary><b>Architecture</b></summary>
 
-- **Move choice:** random (00.00)
-- **Evaluation:** hand-crafted (planned)
+- **Board:** legal moves only, checked against known move counts
+- **Search:** alpha-beta with pruning, move ordering and a memory of seen positions
+- **Evaluation:** material, piece placement, mobility, pawns, king safety and threats
+- **Browser play:** the same C++ engine compiled to WebAssembly
 - **Principle:** YAGNI. The simplest clean solution wins
 
 </details>

@@ -30,6 +30,9 @@
     const $ = id => document.getElementById(id);
     const glyphs = { wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙", bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟" };
 
+    const thinkingTime = 1000;
+    const engine = await Birbal();
+
     let game, selected, side = "w";
 
     function reset() {
@@ -37,16 +40,31 @@
       play();
     }
 
+    function birbalMove() {
+      const moves = game.history({ verbose: true });
+      const skipped = moves.findLastIndex(move => move.san === "--");
+      const start = skipped < 0 ? "startpos" : `fen ${moves[skipped].after}`;
+      const played = moves.slice(skipped + 1).map(move => move.lan).join(" ");
+      return engine.ccall("think", "string", ["string", "number"], [`${start} moves ${played}`, thinkingTime]);
+    }
+
     function play() {
-      if (!game.isGameOver() && game.turn() !== side) game.move(birbal(game.moves()));
       selected = null;
       draw();
+      if (game.isGameOver() || game.turn() === side) return;
+      setTimeout(() => {
+        if (game.isGameOver() || game.turn() === side) return;
+        game.move(birbalMove());
+        draw();
+      }, 50);
     }
 
     function swap() {
       side = side === "w" ? "b" : "w";
-      if (game.history().at(-1) === "--") game.undo();
-      else if (!game.isGameOver() && !game.inCheck()) game.move("--");
+      if (game.turn() !== side) {
+        if (game.history().at(-1) === "--") game.undo();
+        else if (!game.isGameOver() && !game.inCheck()) game.move("--");
+      }
       play();
     }
 
@@ -80,7 +98,7 @@
         }
         play();
       } else {
-        selected = square !== selected && game.get(square)?.color === game.turn() ? square : null;
+        selected = square !== selected && game.get(square)?.color === side ? square : null;
         draw();
       }
     }

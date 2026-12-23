@@ -1,18 +1,202 @@
 #pragma once
 
-#include "attacks.h"
-
+#include <algorithm>
+#include <bit>
+#include <cctype>
+#include <cstdint>
+#include <initializer_list>
+#include <random>
+#include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
+
+using Bitboard = std::uint64_t;
+
+enum Color : std::uint8_t { White, Black };
+enum Piece : std::uint8_t { Pawn, Knight, Bishop, Rook, Queen, King, Empty };
+
+constexpr Color operator!(Color color) { return color == White ? Black : White; }
+constexpr Bitboard bit(int square) { return 1ULL << square; }
+constexpr int lowest(Bitboard b) { return std::countr_zero(b); }
+
+inline int popLowest(Bitboard& b) {
+    int square = lowest(b);
+    b &= b - 1;
+    return square;
+}
+
+struct Magic {
+    Bitboard mask;
+    Bitboard factor;
+    Bitboard* table;
+    int shift;
+
+    Bitboard& operator[](Bitboard occupied) const {
+        return table[(occupied & mask) * factor >> shift];
+    }
+};
+
+inline Magic rookMagics[64], bishopMagics[64];
+inline Bitboard rookTable[102400], bishopTable[5248];
+inline Bitboard pawnAttacks[2][64], knightAttacks[64], kingAttacks[64];
+inline Bitboard between[64][64], line[64][64];
+inline std::uint64_t pieceKeys[2][6][64], castlingKeys[16], enPassantKeys[65], turnKey;
+
+inline Bitboard rookAttacks(int square, Bitboard occupied) { return rookMagics[square][occupied]; }
+inline Bitboard bishopAttacks(int square, Bitboard occupied) { return bishopMagics[square][occupied]; }
+
+inline Bitboard pieceAttacks(Piece piece, int square, Bitboard occupied) {
+    switch (piece) {
+        case Knight: return knightAttacks[square];
+        case Bishop: return bishopAttacks(square, occupied);
+        case Rook: return rookAttacks(square, occupied);
+        case Queen: return bishopAttacks(square, occupied) | rookAttacks(square, occupied);
+        default: return kingAttacks[square];
+    }
+}
+
+namespace setup {
+
+struct Step { int file, rank; };
+struct Entry { Bitboard blockers, attacks; };
+using Steps = std::initializer_list<Step>;
+
+constexpr Steps rookSteps = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+constexpr Steps bishopSteps = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+constexpr Steps knightSteps = {{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}};
+
+inline bool onBoard(int file, int rank) { return file >= 0 && file < 8 && rank >= 0 && rank < 8; }
+
+inline Bitboard leap(int square, Steps steps) {
+    Bitboard attacks = 0;
+    for (auto [df, dr] : steps) {
+        int file = square % 8 + df, rank = square / 8 + dr;
+        if (onBoard(file, rank)) attacks |= bit(rank * 8 + file);
+    }
+    return attacks;
+}
+
+inline Bitboard slide(int square, Bitboard occupied, Steps steps) {
+    Bitboard attacks = 0;
+    for (auto [df, dr] : steps) {
+        int file = square % 8 + df, rank = square / 8 + dr;
+        for (; onBoard(file, rank); file += df, rank += dr) {
+            attacks |= bit(rank * 8 + file);
+            if (occupied & bit(rank * 8 + file)) break;
+        }
+    }
+    return attacks;
+}
+
+inline Bitboard blockerMask(int square, Steps steps) {
+    Bitboard mask = 0;
+    for (auto [df, dr] : steps) {
+        int file = square % 8 + df, rank = square / 8 + dr;
+        for (; onBoard(file + df, rank + dr); file += df, rank += dr) mask |= bit(rank * 8 + file);
+    }
+    return mask;
+}
+
+inline bool fillTable(const Magic& magic, const std::vector<Entry>& entries) {
+    std::fill_n(magic.table, entries.size(), 0);
+    for (auto [blockers, attacks] : entries) {
+        Bitboard& slot = magic[blockers];
+        if (slot && slot != attacks) return false;
+        slot = attacks;
+    }
+    return true;
+}
+
+inline void initMagics(Magic (&magics)[64], Bitboard* table, Steps steps) {
+    std::mt19937_64 random(2026);
+    for (int square = 0; square < 64; ++square) {
+        Magic& magic = magics[square];
+        magic.mask = blockerMask(square, steps);
+        magic.shift = 64 - std::popcount(magic.mask);
+        magic.table = table;
+
+        std::vector<Entry> entries;
+        Bitboard blockers = 0;
+        do {
+            entries.push_back({blockers, slide(square, blockers, steps)});
+            blockers = (blockers - magic.mask) & magic.mask;
+        } while (blockers);
+
+        do {
+            do magic.factor = random() & random() & random();
+            while (std::popcount(magic.mask * magic.factor >> 56) < 6);
+        } while (!fillTable(magic, entries));
+        table += entries.size();
+    }
+}
+
+inline void initKeys() {
+    std::mt19937_64 random(64);
+    for (auto& color : pieceKeys)
+        for (auto& piece : color)
+            for (auto& key : piece) key = random();
+    for (auto& key : castlingKeys) key = random();
+    for (int square = 0; square < 64; ++square) enPassantKeys[square] = random();
+    turnKey = random();
+}
+
+}
+
+inline void initBoard() {
+    using namespace setup;
+    initKeys();
+    initMagics(rookMagics, rookTable, rookSteps);
+    initMagics(bishopMagics, bishopTable, bishopSteps);
+
+    for (int a = 0; a < 64; ++a) {
+        pawnAttacks[White][a] = leap(a, {{-1, 1}, {1, 1}});
+        pawnAttacks[Black][a] = leap(a, {{-1, -1}, {1, -1}});
+        knightAttacks[a] = leap(a, knightSteps);
+        kingAttacks[a] = leap(a, rookSteps) | leap(a, bishopSteps);
+        for (Piece piece : {Bishop, Rook}) {
+            for (Bitboard targets = pieceAttacks(piece, a, 0); targets;) {
+                int b = popLowest(targets);
+                between[a][b] = pieceAttacks(piece, a, bit(b)) & pieceAttacks(piece, b, bit(a));
+                line[a][b] = (pieceAttacks(piece, a, 0) & pieceAttacks(piece, b, 0)) | bit(a) | bit(b);
+            }
+        }
+    }
+}
+
+constexpr std::string_view pieceLetters = "pnbrqk";
+constexpr std::string_view castlingLetters = "KQkq";
+constexpr const char* startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+constexpr int noSquare = 64;
 
 enum MoveKind { Quiet, DoublePush, Castle, EnPassant, Promotion };
+enum CastlingRight { WhiteShort = 1, WhiteLong = 2, BlackShort = 4, BlackLong = 8 };
+
+inline std::string squareName(int square) {
+    return {char('a' + square % 8), char('1' + square / 8)};
+}
 
 struct Move {
-    std::uint8_t from, to;
-    MoveKind kind = Quiet;
-    Piece promotion = Empty;
+    std::uint16_t data;
 
-    std::string text() const;
+    Move() = default;
+    constexpr Move(int from, int to, int kind = Quiet, Piece promotion = Knight)
+        : data(std::uint16_t(from | to << 6 | (kind + (kind == Promotion ? promotion - Knight : 0)) << 12)) {}
+
+    int from() const { return data & 63; }
+    int to() const { return data >> 6 & 63; }
+    MoveKind kind() const { return MoveKind(std::min(data >> 12, int(Promotion))); }
+    Piece promotion() const { return Piece((data >> 12) - Promotion + Knight); }
+    bool operator==(const Move&) const = default;
+
+    std::string text() const {
+        std::string text = squareName(from()) + squareName(to());
+        if (kind() == Promotion) text += pieceLetters[promotion()];
+        return text;
+    }
 };
+
+constexpr Move noMove(0, 0);
 
 struct MoveList {
     Move moves[256];
@@ -23,30 +207,204 @@ struct MoveList {
     const Move* end() const { return moves + size; }
 };
 
-enum CastlingRight { WhiteShort = 1, WhiteLong = 2, BlackShort = 4, BlackLong = 8 };
-
-constexpr int noSquare = 64;
-constexpr const char* startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-
 struct Board {
     Bitboard pieces[6] = {};
     Bitboard colors[2] = {};
+    std::uint64_t key = 0;
     Piece squares[64];
     Color turn = White;
-    int castling = 0;
-    int enPassant = noSquare;
+    std::uint8_t castling = 0;
+    std::uint8_t enPassant = noSquare;
     int halfmoves = 0;
 
-    explicit Board(const std::string& fen = startFen);
+    explicit Board(const std::string& fen = startFen) {
+        std::fill_n(squares, 64, Empty);
+        std::istringstream stream(fen);
+        std::string placement, side, rights, target;
+        stream >> placement >> side >> rights >> target >> halfmoves;
+
+        int square = 56;
+        for (char c : placement) {
+            if (c == '/') square -= 16;
+            else if (std::isdigit(c)) square += c - '0';
+            else put(std::isupper(c) ? White : Black, Piece(pieceLetters.find(char(std::tolower(c)))), square++);
+        }
+
+        turn = side == "b" ? Black : White;
+        for (int i = 0; i < 4; ++i)
+            if (rights.find(castlingLetters[i]) != std::string::npos) castling |= 1 << i;
+        key ^= castlingKeys[castling] ^ (turn == Black ? turnKey : 0);
+        if (target.size() == 2) setEnPassant((target[1] - '1') * 8 + target[0] - 'a');
+    }
 
     Bitboard occupied() const { return colors[White] | colors[Black]; }
-    int king(Color color) const { return lowest(pieces[King] & colors[color]); }
-    Bitboard attackers(int square, Color by, Bitboard occupied) const;
+    Bitboard of(Color color, Piece piece) const { return colors[color] & pieces[piece]; }
+    int king(Color color) const { return lowest(of(color, King)); }
+    bool inCheck() const { return isAttacked(king(turn), !turn, occupied()); }
+    bool hasPieces(Color color) const { return colors[color] & ~pieces[Pawn] & ~pieces[King]; }
 
-    void play(Move move);
-    MoveList legalMoves() const;
+    Bitboard attackers(int square, Color by, Bitboard occupied) const {
+        return colors[by] & ((pawnAttacks[!by][square] & pieces[Pawn])
+                           | (knightAttacks[square] & pieces[Knight])
+                           | (kingAttacks[square] & pieces[King])
+                           | (bishopAttacks(square, occupied) & (pieces[Bishop] | pieces[Queen]))
+                           | (rookAttacks(square, occupied) & (pieces[Rook] | pieces[Queen])));
+    }
+
+    bool isAttacked(int square, Color by, Bitboard occupied) const {
+        return pawnAttacks[!by][square] & of(by, Pawn)
+            || knightAttacks[square] & of(by, Knight)
+            || kingAttacks[square] & of(by, King)
+            || bishopAttacks(square, occupied) & (of(by, Bishop) | of(by, Queen))
+            || rookAttacks(square, occupied) & (of(by, Rook) | of(by, Queen));
+    }
+
+    Piece captured(Move move) const { return move.kind() == EnPassant ? Pawn : squares[move.to()]; }
+    bool isQuiet(Move move) const { return captured(move) == Empty && move.kind() != Promotion; }
+
+    void play(Move move) {
+        const int from = move.from(), to = move.to();
+        const MoveKind kind = move.kind();
+        const Piece piece = squares[from];
+        const int behind = turn == White ? -8 : 8;
+
+        ++halfmoves;
+        if (piece == Pawn || squares[to] != Empty) halfmoves = 0;
+
+        if (squares[to] != Empty) remove(!turn, to);
+        if (kind == EnPassant) remove(!turn, to + behind);
+        remove(turn, from);
+        put(turn, kind == Promotion ? move.promotion() : piece, to);
+
+        if (kind == Castle) {
+            bool isShort = to > from;
+            remove(turn, isShort ? to + 1 : to - 2);
+            put(turn, Rook, isShort ? to - 1 : to + 1);
+        }
+
+        key ^= castlingKeys[castling];
+        castling &= ~(rightsLostAt(from) | rightsLostAt(to));
+        key ^= castlingKeys[castling];
+        pass();
+        if (kind == DoublePush) setEnPassant(to + behind);
+    }
+
+    void playNull() {
+        ++halfmoves;
+        pass();
+    }
+
+    template <bool NoisyOnly = false>
+    MoveList moves() const {
+        MoveList list;
+        const Color us = turn, them = !turn;
+        const Bitboard own = colors[us], enemy = colors[them], all = occupied();
+        const Bitboard wanted = NoisyOnly ? enemy : ~own;
+        const int kingSquare = king(us);
+        const Bitboard checkers = attackers(kingSquare, them, all);
+
+        for (Bitboard targets = kingAttacks[kingSquare] & wanted; targets;) {
+            int to = popLowest(targets);
+            if (!isAttacked(to, them, all ^ bit(kingSquare))) list.add({kingSquare, to});
+        }
+        if (std::popcount(checkers) > 1) return list;
+
+        const Bitboard evasions = checkers ? checkers | between[kingSquare][lowest(checkers)] : ~0ULL;
+
+        Bitboard pinned = 0;
+        Bitboard snipers = enemy & ((rookAttacks(kingSquare, enemy) & (pieces[Rook] | pieces[Queen]))
+                                  | (bishopAttacks(kingSquare, enemy) & (pieces[Bishop] | pieces[Queen])));
+        while (snipers) {
+            Bitboard blockers = between[kingSquare][popLowest(snipers)] & own;
+            if (std::popcount(blockers) == 1) pinned |= blockers;
+        }
+        auto allowed = [&](int from) { return pinned & bit(from) ? evasions & line[kingSquare][from] : evasions; };
+
+        for (Piece piece : {Knight, Bishop, Rook, Queen}) {
+            for (Bitboard movers = own & pieces[piece]; movers;) {
+                int from = popLowest(movers);
+                for (Bitboard targets = pieceAttacks(piece, from, all) & wanted & allowed(from); targets;)
+                    list.add({from, popLowest(targets)});
+            }
+        }
+
+        const int forward = us == White ? 8 : -8;
+        const int startRank = us == White ? 1 : 6;
+        const int lastRank = us == White ? 7 : 0;
+        for (Bitboard pawns = own & pieces[Pawn]; pawns;) {
+            int from = popLowest(pawns);
+            Bitboard targets = pawnAttacks[us][from] & enemy;
+            int push = from + forward;
+            if (squares[push] == Empty && (!NoisyOnly || push / 8 == lastRank)) {
+                targets |= bit(push);
+                int jump = push + forward;
+                if (!NoisyOnly && from / 8 == startRank && squares[jump] == Empty && allowed(from) & bit(jump))
+                    list.add({from, jump, DoublePush});
+            }
+            targets &= allowed(from);
+            while (targets) {
+                int to = popLowest(targets);
+                if (to / 8 != lastRank) list.add({from, to});
+                else for (Piece promotion : {Queen, Rook, Bishop, Knight})
+                    list.add({from, to, Promotion, promotion});
+            }
+
+            if (enPassant != noSquare && pawnAttacks[us][from] & bit(enPassant)) {
+                Bitboard taken = bit(enPassant - forward);
+                Bitboard after = (all ^ bit(from) ^ taken) | bit(enPassant);
+                if (!(attackers(kingSquare, them, after) & ~taken)) list.add({from, enPassant, EnPassant});
+            }
+        }
+
+        if (!NoisyOnly && !checkers) {
+            auto castle = [&](int right, int rookSquare, int step) {
+                if (castling & right && !(between[kingSquare][rookSquare] & all)
+                    && !isAttacked(kingSquare + step, them, all) && !isAttacked(kingSquare + 2 * step, them, all))
+                    list.add({kingSquare, kingSquare + 2 * step, Castle});
+            };
+            castle(us == White ? WhiteShort : BlackShort, kingSquare + 3, 1);
+            castle(us == White ? WhiteLong : BlackLong, kingSquare - 4, -1);
+        }
+        return list;
+    }
 
 private:
-    void put(Color color, Piece piece, int square);
-    void remove(int square);
+    static int rightsLostAt(int square) {
+        switch (square) {
+            case 0: return WhiteLong;
+            case 4: return WhiteShort | WhiteLong;
+            case 7: return WhiteShort;
+            case 56: return BlackLong;
+            case 60: return BlackShort | BlackLong;
+            case 63: return BlackShort;
+            default: return 0;
+        }
+    }
+
+    void put(Color color, Piece piece, int square) {
+        pieces[piece] |= bit(square);
+        colors[color] |= bit(square);
+        squares[square] = piece;
+        key ^= pieceKeys[color][piece][square];
+    }
+
+    void remove(Color color, int square) {
+        Piece piece = squares[square];
+        pieces[piece] ^= bit(square);
+        colors[color] ^= bit(square);
+        squares[square] = Empty;
+        key ^= pieceKeys[color][piece][square];
+    }
+
+    void pass() {
+        key ^= enPassantKeys[enPassant] ^ turnKey;
+        enPassant = noSquare;
+        turn = !turn;
+    }
+
+    void setEnPassant(int square) {
+        if (!(pawnAttacks[!turn][square] & of(turn, Pawn))) return;
+        enPassant = std::uint8_t(square);
+        key ^= enPassantKeys[enPassant];
+    }
 };
