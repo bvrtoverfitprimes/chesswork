@@ -254,7 +254,8 @@ struct Board {
 
         turn = side == "b" ? Black : White;
         for (int i = 0; i < 4; ++i)
-            if (rights.find(castlingLetters[i]) != std::string::npos) castling |= 1 << i;
+            if (rights.find(castlingLetters[i]) != std::string::npos && squares[i < 2 ? 4 : 60] == King
+                && squares[(i < 2 ? 0 : 56) + (i % 2 ? 0 : 7)] == Rook) castling |= 1 << i;
         key ^= castlingKeys[castling] ^ (turn == Black ? turnKey : 0);
         if (target.size() == 2) setEnPassant((target[1] - '1') * 8 + target[0] - 'a');
     }
