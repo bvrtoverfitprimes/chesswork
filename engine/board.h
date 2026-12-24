@@ -268,6 +268,26 @@ struct Board {
         if (target.size() == 2) setEnPassant((target[1] - '1') * 8 + target[0] - 'a');
     }
 
+    static bool legible(const std::string& fen) {
+        const std::string placement = fen.substr(0, fen.find(' '));
+        int squares = 0, rows = 1;
+        for (char c : placement) {
+            if (c == '/') {
+                if (squares != 8 * rows++) return false;
+            }
+            else if (std::isdigit(c)) squares += c - '0';
+            else {
+                const std::size_t piece = pieceLetters.find(char(std::tolower(c)));
+                if (piece > King || (piece == Pawn && (rows == 1 || rows == 8))) return false;
+                ++squares;
+            }
+            if (squares > 8 * rows) return false;
+        }
+        if (squares != 64 || std::ranges::count(placement, 'K') != 1 || std::ranges::count(placement, 'k') != 1) return false;
+        const Board board(fen);
+        return !board.isAttacked(board.king(!board.turn), board.turn, board.occupied());
+    }
+
     Bitboard occupied() const { return colors[White] | colors[Black]; }
     Bitboard of(Color color, Piece piece) const { return colors[color] & pieces[piece]; }
     int king(Color color) const { return lowest(of(color, King)); }

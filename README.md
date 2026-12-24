@@ -2,7 +2,7 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 02.04 · **Language:** C++
+**Version:** 02.05 · **Language:** C++
 
 Open `play.html` in a browser to play.
 
@@ -23,6 +23,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
+- **02.05** (~3200 elo)**:** a small neural network, trained on endgames, takes over when seven or fewer pieces are left; wins and holds far more of them, such as bishop and knight against a lone king
 - **02.04** (~3190 elo)**:** learns where its own judgement is unreliable and searches those positions with more care; fixes mistakes in how it handled captures and checks; slightly faster
 - **02.03** (~3180 elo)**:** judges attacks on the king better, especially checks and several attackers at once; searches about a quarter faster
 - **02.02:** simplified engine by removing two rules that did not help; adds memory and time reserve settings; Birbal now paces its own thinking on the play page

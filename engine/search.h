@@ -10,6 +10,7 @@
 #include <new>
 
 int evaluate(const Board& board);
+bool settled(const Board& board, int score);
 void prepare(std::uint64_t key);
 Bitboard attackedBy(const Board& board, Color color);
 
@@ -312,14 +313,15 @@ private:
         int eval = evaluate(board);
         const Bitboard contested = (board.colors[White] & attackedBy(board, Black)) | (board.colors[Black] & attackedBy(board, White));
         tension[ply] = int((contested & ~board.pieces[Pawn]) * 0x9E3779B97F4A7C15ULL >> (64 - correctionBits));
-        eval -= eval * std::clamp(board.halfmoves - 20, 0, 80) / 120;
+        const bool sure = settled(board, eval);
+        if (!sure) eval -= eval * std::clamp(board.halfmoves - 20, 0, 80) / 120;
         plain[ply] = eval;
         kind[ply] = std::min(std::popcount(contested & ~board.pieces[Pawn]), 7) + 8 * std::min(board.phase / 4, 6) + 64 * std::clamp(eval / 100 + 4, 0, 7);
         auto risk = [&](int side) { return std::clamp(44 + 20 * doubts[side][board.turn][kind[ply]] / usualDoubt, 48, 112); };
         highRisk[ply] = risk(0);
         lowRisk[ply] = risk(1);
         int sum = 0;
-        eachCorrection(board, ply, [&](std::int16_t value) { sum += value; });
+        if (!sure) eachCorrection(board, ply, [&](std::int16_t value) { sum += value; });
         return std::clamp(eval + sum * correctionShare / (100 * correctionScale), -mateRange + 1, mateRange - 1);
     }
 
