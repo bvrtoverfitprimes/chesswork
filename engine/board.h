@@ -11,6 +11,10 @@
 #include <string_view>
 #include <vector>
 
+#ifdef __BMI2__
+#include <immintrin.h>
+#endif
+
 using Bitboard = std::uint64_t;
 
 enum Color : std::uint8_t { White, Black };
@@ -33,7 +37,11 @@ struct Magic {
     int shift;
 
     Bitboard& operator[](Bitboard occupied) const {
+#ifdef __BMI2__
+        return table[_pext_u64(occupied, mask)];
+#else
         return table[(occupied & mask) * factor >> shift];
+#endif
     }
 };
 
@@ -282,20 +290,28 @@ struct Board {
             || rookAttacks(square, occupied) & (of(by, Rook) | of(by, Queen));
     }
 
-    bool givesCheck(Move move) const {
-        const int from = move.from(), to = move.to(), rival = king(!turn);
+    struct Checks { Bitboard squares[6], screens; };
+
+    Checks checks() const {
+        const int rival = king(!turn);
+        const Bitboard straight = rookAttacks(rival, occupied()), diagonal = bishopAttacks(rival, occupied());
+        Checks found = {{pawnAttacks[!turn][rival], knightAttacks[rival], diagonal, straight, straight | diagonal, 0}, 0};
+        const Bitboard own = colors[turn], near = (straight | diagonal) & own;
+        for (Bitboard snipers = own & ((rookAttacks(rival, 0) & (pieces[Rook] | pieces[Queen])) | (bishopAttacks(rival, 0) & (pieces[Bishop] | pieces[Queen]))); snipers;) {
+            const Bitboard gap = between[rival][popLowest(snipers)] & occupied();
+            if (std::popcount(gap) == 1) found.screens |= gap & near;
+        }
+        return found;
+    }
+
+    bool givesCheck(Move move, const Checks& known) const {
+        const int from = move.from(), to = move.to();
         if (move.kind() == Castle || move.kind() == EnPassant || move.kind() == Promotion) {
             Board next = *this;
             next.play(move);
             return next.inCheck();
         }
-        const Piece piece = squares[from];
-        const Bitboard after = (occupied() ^ bit(from)) | bit(to);
-        if (piece == Pawn ? pawnAttacks[turn][to] & bit(rival) : pieceAttacks(piece, to, after) & bit(rival)) return true;
-        if (!(line[rival][from])) return false;
-        const Bitboard own = colors[turn] & ~bit(from);
-        return (rookAttacks(rival, after) & own & (pieces[Rook] | pieces[Queen]))
-            || (bishopAttacks(rival, after) & own & (pieces[Bishop] | pieces[Queen]));
+        return known.squares[squares[from]] & bit(to) || (known.screens & bit(from) && !(line[king(!turn)][from] & bit(to)));
     }
 
     Piece captured(Move move) const { return move.kind() == EnPassant ? Pawn : squares[move.to()]; }

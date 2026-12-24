@@ -581,7 +581,13 @@ int evaluate(const Board& board) {
 
 Bitboard attackedBy(const Board& board, Color color) {
     const CachedScore& cached = scoreCache[board.key % std::size(scoreCache)];
-    return cached.key == board.key ? cached.attacks[color] : pawnControlOf(color, board.of(color, Pawn));
+    if (cached.key == board.key) return cached.attacks[color];
+    Bitboard reach = pawnControlOf(color, board.of(color, Pawn));
+    for (Bitboard movers = board.colors[color] & ~board.pieces[Pawn]; movers;) {
+        const int square = popLowest(movers);
+        reach |= pieceAttacks(board.squares[square], square, board.occupied());
+    }
+    return reach;
 }
 
 std::uint64_t perft(const Board& board, int depth) {
