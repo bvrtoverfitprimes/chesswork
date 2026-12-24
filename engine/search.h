@@ -10,6 +10,7 @@
 #include <new>
 
 int evaluate(const Board& board);
+void prepare(std::uint64_t key);
 Bitboard attackedBy(const Board& board, Color color);
 
 constexpr int infinity = 32000;
@@ -30,7 +31,8 @@ constexpr int correctionPace = 24, correctionReach = 150, correctionShare = 45;
 constexpr int aspiration = 22, captureMargin = 302, captureWeight = 12;
 constexpr int singularMargin = 51;
 
-inline int leastExchange(const Board& board, int square, Color side, Bitboard occupied, int victim) {
+inline bool regains(const Board& board, int square, Color side, Bitboard occupied, int victim, int limit) {
+    if (limit < 0 || victim <= limit) return limit < 0;
     Bitboard attackers = board.attackers(square, side, occupied) & occupied;
     if (attackers) {
         const int king = board.king(side);
@@ -43,14 +45,14 @@ inline int leastExchange(const Board& board, int square, Color side, Bitboard oc
             if (pieceAttacks(straight ? Rook : Bishop, king, occupied ^ bit(from)) & behind & sliders) attackers ^= bit(from);
         }
     }
-    if (!attackers) return 0;
+    if (!attackers) return false;
     int piece = Pawn;
     while (!(attackers & board.pieces[piece])) ++piece;
     occupied ^= bit(lowest(attackers & board.pieces[piece]));
-    return std::max(0, victim - leastExchange(board, square, !side, occupied, exchangeValue[piece]));
+    return !regains(board, square, !side, occupied, exchangeValue[piece], victim - limit - 1);
 }
 
-inline int exchange(const Board& board, Move move) {
+inline bool earns(const Board& board, Move move, int target) {
     Bitboard occupied = (board.occupied() ^ bit(move.from())) | bit(move.to());
     int gain = exchangeValue[board.captured(move)];
     int risk = exchangeValue[board.squares[move.from()]];
@@ -59,7 +61,7 @@ inline int exchange(const Board& board, Move move) {
         risk = exchangeValue[move.promotion()];
         gain += risk - exchangeValue[Pawn];
     }
-    return gain - leastExchange(board, move.to(), !board.turn, occupied, risk);
+    return !regains(board, move.to(), !board.turn, occupied, risk, gain - target);
 }
 
 constexpr int tableMegabytes = 32;
@@ -123,6 +125,7 @@ public:
         limits = chosen;
         keys = gameKeys;
         rootIndex = int(keys.size()) - 1;
+        checked[0] = board.inCheck();
         nodes = 0;
         ++age;
         for (auto& pair : killers) pair[0] = pair[1] = noMove;
@@ -187,6 +190,7 @@ private:
     Piece moved[maxPly];
     int evals[maxPly], plain[maxPly], tension[maxPly];
     int extensions[maxPly] = {};
+    bool checked[maxPly + 1] = {};
     int reductions[64][64] = {};
     Limits limits;
     std::uint64_t nodes = 0;
@@ -327,6 +331,8 @@ private:
     }
 
     void scoreMoves(const Board& board, const MoveList& moves, int* scores, Move first, int ply) {
+        const auto* pairs = ply > 0 && path[ply - 1] != noMove ? replies[moved[ply - 1]][path[ply - 1].to()] : nullptr;
+        const auto* follows = ply > 1 && path[ply - 2] != noMove ? plans[board.turn][moved[ply - 2]][path[ply - 2].to()] : nullptr;
         for (int i = 0; i < moves.size; ++i) {
             Move move = moves.moves[i];
             if (move == first) scores[i] = 10'000'000;
@@ -339,7 +345,12 @@ private:
             }
             else if (move == killers[ply][0]) scores[i] = 900'000;
             else if (move == killers[ply][1]) scores[i] = 800'000;
-            else scores[i] = quietScore(board, move, ply);
+            else {
+                const Piece piece = board.squares[move.from()];
+                scores[i] = habit(board.turn, move, ply);
+                if (pairs) scores[i] += pairs[piece][move.to()];
+                if (follows) scores[i] += follows[piece][move.to()];
+            }
         }
     }
 
@@ -347,7 +358,7 @@ private:
         while (true) {
             int top = int(std::max_element(scores + index, scores + moves.size) - scores);
             if (scores[top] > openCapture - 500'000 && scores[top] < openCapture + 500'000) {
-                scores[top] += (exchange(board, moves.moves[top]) >= 0 ? soundCapture : lossCapture) - openCapture;
+                scores[top] += (earns(board, moves.moves[top], 0) ? soundCapture : lossCapture) - openCapture;
                 continue;
             }
             std::swap(scores[index], scores[top]);
@@ -379,7 +390,7 @@ private:
 
     int search(const Board& board, int alpha, int beta, int depth, int ply, bool cutNode) {
         variationSize[ply] = 0;
-        const bool inCheck = board.inCheck();
+        const bool inCheck = checked[ply];
         if (ply > 0 && isRepetition(board)) return 0;
         if (ply > 0 && board.halfmoves >= 100) return inCheck && !board.moves().size ? ply - mate : 0;
         if (depth <= 0 && !inCheck) return quiesce(board, alpha, beta, ply);
@@ -419,6 +430,7 @@ private:
             if (ply > 0 && depth >= 3 && eval >= beta && path[ply - 1] != noMove && board.hasPieces(board.turn)) {
                 Board next = board;
                 next.playNull();
+                checked[ply + 1] = false;
                 extensions[ply + 1] = extensions[ply];
                 int reduced = depth - (nullBase + nullDepth * depth + std::min((eval - beta) * nullEval / 1000, nullEvalCap)) / 1024;
                 int score = descend(next, noMove, Empty, beta - 1, beta, reduced, ply, !cutNode);
@@ -472,16 +484,19 @@ private:
                 if (quiet && near <= 7)
                     hopeless = tried.size >= lateBase + ((improving ? 2 : 1) * lateScale << depth) / 1024
                             || eval + futileBase + futileSlope * near <= alpha;
+                if (hopeless && !board.givesCheck(move)) continue;
                 const int allowed = quiet ? quietLoss * near + std::clamp(scores[i] * lossHistory / 16384, -60, 60) : captureLoss * depth;
-                if (near <= 6 && scores[i] < 800'000 && exchange(board, move) < -allowed) continue;
+                if (near <= 6 && scores[i] < 800'000 && !earns(board, move, -allowed)) continue;
             }
 
             Board next = board;
             next.play(move);
+            __builtin_prefetch(&table[next.key & (table.size() - 1)]);
+            prepare(next.key);
             const Piece piece = board.squares[move.from()];
             const bool check = next.inCheck();
-            if (hopeless && !check) continue;
-            const bool safeCheck = check && extensions[ply] <= rootDepth / 2 && exchange(board, move) >= 0;
+            checked[ply + 1] = check;
+            const bool safeCheck = check && extensions[ply] <= rootDepth / 2 && earns(board, move, 0);
             const bool extend = safeCheck || (lonely && move == first);
             extensions[ply + 1] = extensions[ply] + extend;
             const int full = depth - 1 + extend;
@@ -538,7 +553,7 @@ private:
         if (!alone) return top == -infinity ? alpha : top;
 
         const int truth = std::clamp(eval, top > original ? top : -infinity, top < beta ? top : infinity);
-        const bool winsMaterial = topMove != noMove && exchange(board, topMove) > 0;
+        const bool winsMaterial = topMove != noMove && earns(board, topMove, 1);
         if (!inCheck && std::abs(top) < mateRange && !winsMaterial) learn(board, truth, depth, ply);
 
         if (ply > 0 || excluded.empty())
@@ -582,6 +597,8 @@ private:
 
             Board next = board;
             next.play(move);
+            __builtin_prefetch(&table[next.key & (table.size() - 1)]);
+            prepare(next.key);
             int score = -quiesce(next, -beta, -alpha, ply + 1);
             if (stopped) return 0;
             if (score > top) {

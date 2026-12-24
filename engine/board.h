@@ -230,7 +230,7 @@ struct MoveList {
 struct Board {
     Bitboard pieces[6] = {};
     Bitboard colors[2] = {};
-    std::uint64_t key = 0, pawnKey = 0, sideKeys[2] = {};
+    std::uint64_t key = 0, pawnKey = 0;
     Score placed;
     int phase = 0;
     Piece squares[64];
@@ -280,6 +280,22 @@ struct Board {
             || kingAttacks[square] & of(by, King)
             || bishopAttacks(square, occupied) & (of(by, Bishop) | of(by, Queen))
             || rookAttacks(square, occupied) & (of(by, Rook) | of(by, Queen));
+    }
+
+    bool givesCheck(Move move) const {
+        const int from = move.from(), to = move.to(), rival = king(!turn);
+        if (move.kind() == Castle || move.kind() == EnPassant || move.kind() == Promotion) {
+            Board next = *this;
+            next.play(move);
+            return next.inCheck();
+        }
+        const Piece piece = squares[from];
+        const Bitboard after = (occupied() ^ bit(from)) | bit(to);
+        if (piece == Pawn ? pawnAttacks[turn][to] & bit(rival) : pieceAttacks(piece, to, after) & bit(rival)) return true;
+        if (!(line[rival][from])) return false;
+        const Bitboard own = colors[turn] & ~bit(from);
+        return (rookAttacks(rival, after) & own & (pieces[Rook] | pieces[Queen]))
+            || (bishopAttacks(rival, after) & own & (pieces[Bishop] | pieces[Queen]));
     }
 
     Piece captured(Move move) const { return move.kind() == EnPassant ? Pawn : squares[move.to()]; }
@@ -427,7 +443,6 @@ private:
         const std::uint64_t change = pieceKeys[color][piece][square];
         key ^= change;
         if (piece == Pawn) pawnKey ^= change;
-        else sideKeys[color] ^= change;
     }
 
     void pass() {

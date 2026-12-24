@@ -2,7 +2,7 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 02.02 · **Language:** C++
+**Version:** 02.03 · **Language:** C++
 
 Open `play.html` in a browser to play.
 
@@ -23,6 +23,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
+- **02.03** (~3180 elo)**:** judges attacks on the king better, especially checks and several attackers at once; searches about a quarter faster
 - **02.02:** simplified engine by removing two rules that did not help; adds memory and time reserve settings; Birbal now paces its own thinking on the play page
 - **02.01** (~3160 elo)**:** king safety, endgame judgement and parts of the search redesigned; fixes for draws, clocks and lone-minor endings; not tuned yet
 - **02.00** (~3050 elo)**:** evaluation rebuilt and tuned on Birbal's own games; sharper, faster search; misses fewer mates and draws

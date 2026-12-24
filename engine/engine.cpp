@@ -61,6 +61,7 @@ enum Term {
 };
 
 enum Danger {
+    PairDanger,
     AttackerDanger,
     NearDanger = AttackerDanger + 4,
     WideDanger,
@@ -176,7 +177,7 @@ constexpr Score weights[TermCount] = {
     {0, 0}, {0, 0}
 };
 
-constexpr int dangerWeights[DangerCount] = {15, 11, 14, 6, 6, 6, 3, 37, 23, 42, 31, 38, 31, 34, 25, -31, -8, 8, 20, -6, 19};
+constexpr int dangerWeights[DangerCount] = {10, 15, 11, 14, 6, 6, 6, 3, 65, 40, 74, 54, 66, 54, 60, 44, -31, -8, 8, 20, -6, 19};
 
 constexpr int fullPhase = 24;
 constexpr int dangerKnee = 200;
@@ -236,6 +237,7 @@ struct Evaluation {
     Bitboard army[2] = {}, attacks[2] = {}, attacksTwice[2] = {}, minorAttacks[2] = {}, rookAttacksOf[2] = {}, queenAttacks[2] = {};
     Bitboard pawnControl[2] = {}, bishopReach[2] = {}, knightReach[2] = {};
     Bitboard passed = 0;
+    int hunters[2] = {};
 
     explicit Evaluation(const Board& position) : board(position), all(position.occupied()) {
         for (Color color : {White, Black}) {
@@ -259,7 +261,7 @@ struct Evaluation {
         const Color them = !us;
         const Bitboard ownPawns = board.of(us, Pawn), enemyPawns = board.of(them, Pawn);
         const Bitboard useful = ~(pawnControl[them] | (ownPawns & forwardOne(them, all)) | board.of(us, King));
-        const int ownKing = board.king(us), enemyKing = board.king(them);
+        const int ownKing = board.king(us), enemyKing = board.king(them), pawnCount = std::popcount(ownPawns);
 
         for (Piece piece : {Knight, Bishop, Rook, Queen}) {
             const int row = piece - Knight;
@@ -270,7 +272,7 @@ struct Evaluation {
                 const int square = popLowest(movers);
                 const Bitboard reach = pieceAttacks(piece, square, through);
                 add(us, MobilityTerm + row * 28 + std::popcount(reach & useful));
-                add(us, PawnCountTerm + row * 9 + std::popcount(ownPawns));
+                add(us, PawnCountTerm + row * 9 + pawnCount);
                 add(us, OwnKingTerm + row * 8 + distance(square, ownKing));
                 add(us, EnemyKingTerm + row * 8 + distance(square, enemyKing));
                 attacksTwice[us] |= attacks[us] & reach;
@@ -282,7 +284,10 @@ struct Evaluation {
                 if (piece == Bishop) bishopReach[us] |= reach;
 
                 const Bitboard near = reach & kingAttacks[enemyKing], wide = reach & wideRing[enemyKing];
-                if (near) endanger(us, AttackerDanger + row);
+                if (near) {
+                    endanger(us, AttackerDanger + row);
+                    ++hunters[us];
+                }
                 endanger(us, NearDanger, std::popcount(near));
                 endanger(us, WideDanger, std::popcount(wide));
 
@@ -410,8 +415,9 @@ struct Evaluation {
         add(us, PushThreatTerm, std::popcount(pushes & officers & ~pawnControl[us]));
         if (us == board.turn) add(us, HangingTurnTerm, std::popcount(officers & (loose | pawnControl[us])));
         const Bitboard strained = officers & attacks[us] & attacks[them] & ~attacksTwice[them];
+        const int strainCount = std::popcount(strained);
         for (Piece piece : {Knight, Bishop, Rook, Queen}) {
-            for (Bitboard movers = board.of(them, piece); movers;) {
+            for (Bitboard movers = strainCount >= 2 ? board.of(them, piece) : 0; movers;) {
                 const int square = popLowest(movers);
                 if (std::popcount(pieceAttacks(piece, square, all) & strained) >= 2) add(us, TiedDefenderTerm + int(piece));
             }
@@ -419,7 +425,7 @@ struct Evaluation {
         }
         for (Bitboard hidden = pinnedPieces(them); hidden;) add(us, PinnedTerm + int(board.squares[popLowest(hidden)]));
         add(us, KingPawnsTerm + std::popcount(board.of(us, Pawn) & kingAttacks[board.king(us)]));
-        add(us, LoneDefenderTerm, std::popcount(officers & attacks[us] & attacks[them] & ~attacksTwice[them]));
+        add(us, LoneDefenderTerm, strainCount);
 
         add(us, TempoTerm, us == board.turn);
     }
@@ -452,6 +458,7 @@ struct Evaluation {
         endanger(us, BareDanger, std::popcount(kingAttacks[king] & attacks[us] & ~army[them]));
         if (!board.of(us, Queen)) endanger(us, NoQueenDanger);
         endanger(us, GuardDanger, std::popcount(kingAttacks[king] & minorAttacks[them]));
+        endanger(us, PairDanger, hunters[us] * (hunters[us] - 1) / 2);
         endanger(us, BaseDanger);
         endanger(us, EscapeDanger, std::popcount(kingAttacks[king] & ~board.colors[them] & ~attacks[us]));
         endanger(us, TurnDanger, us == board.turn);
@@ -559,6 +566,8 @@ struct CachedScore {
 };
 
 CachedScore scoreCache[1 << 16];
+
+void prepare(std::uint64_t key) { __builtin_prefetch(&scoreCache[key % std::size(scoreCache)]); }
 
 int evaluate(const Board& board) {
     CachedScore& cached = scoreCache[board.key % std::size(scoreCache)];
