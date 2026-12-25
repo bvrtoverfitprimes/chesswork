@@ -22,15 +22,15 @@ constexpr int averageValue(Piece piece) { return (material[piece].middle() + mat
 constexpr int exchangeValue[] = {averageValue(Pawn), averageValue(Knight), averageValue(Bishop), averageValue(Rook),
                                  averageValue(Queen), 20000, 0};
 
-constexpr int calmBase = 11, calmSlope = 21, tenseBase = 13, tenseSlope = 55, razorSlope = 476;
-constexpr int nullBase = 2788, nullDepth = 525, nullEval = 8026, nullEvalCap = 3749;
-constexpr int futileBase = 12, futileSlope = 36, lateBase = 2, lateScale = 987, quietLoss = 65, captureLoss = 93, lossHistory = 55;
-constexpr int cutScale = 429, cutBase = 631, cutTense = 522, cutWide = 507, cutCheck = 1133;
-constexpr int cutExpected = 1429, cutNoisyFirst = 550, cutHistory = 263, cutCapture = 1082;
-constexpr int rewardScale = 31, rewardCap = 1082, blameScale = 37, blameCap = 2807;
+constexpr int calmBase = 11, calmSlope = 26, tenseBase = 13, tenseSlope = 63, razorSlope = 476;
+constexpr int nullBase = 2963, nullDepth = 358, nullEval = 8026, nullEvalCap = 3749;
+constexpr int futileBase = 12, futileSlope = 34, lateBase = 2, lateScale = 825, lateGrowth = 1912, quietLoss = 66, captureLoss = 93, lossHistory = 55;
+constexpr int cutScale = 462, cutBase = 857, cutTense = 434, cutWide = 507, cutCheck = 1133;
+constexpr int cutExpected = 1423, cutNoisyFirst = 550, cutHistory = 196, cutCapture = 1082;
+constexpr int rewardScale = 31, rewardCap = 1301, blameScale = 37, blameCap = 2705;
 constexpr int correctionPace = 24, correctionReach = 150, correctionShare = 45;
 constexpr int aspiration = 22, captureMargin = 302, captureWeight = 12;
-constexpr int singularMargin = 51, usualDoubt = 6 * 256;
+constexpr int singularMargin = 16, usualDoubt = 6 * 256;
 
 inline bool regains(const Board& board, int square, Color side, Bitboard occupied, int victim, int limit) {
     if (limit < 0 || victim <= limit) return limit < 0;
@@ -98,6 +98,10 @@ public:
 
     Search() {
         resize(tableMegabytes);
+        for (int depth = 0; depth < 64; ++depth) {
+            const double limit = lateScale * std::pow(lateGrowth / 1024.0, depth) / 1024;
+            for (int calm : {0, 1}) lateLimit[calm][depth] = int(std::min(256.0, lateBase + (1 + calm) * limit));
+        }
         for (int depth = 1; depth < 64; ++depth)
             for (int index = 1; index < 64; ++index)
                 reductions[depth][index] = int(1024 * std::log(depth) * std::log(index));
@@ -116,6 +120,7 @@ public:
         std::fill(table.begin(), table.end(), Bucket{});
         std::memset(history, 0, sizeof history);
         std::memset(replies, 0, sizeof replies);
+        std::fill_n(answers[0][0], 2 * 6 * 64, noMove);
         std::memset(plans, 0, sizeof plans);
         std::memset(captures, 0, sizeof captures);
         std::memset(corrections, 0, sizeof corrections);
@@ -186,6 +191,7 @@ private:
     Move skipped[maxPly] = {};
     Move killers[maxPly][2];
     Move path[maxPly];
+    Move answers[2][6][64] = {};
     Move variation[maxPly][maxPly];
     int variationSize[maxPly] = {};
     std::vector<Move> excluded;
@@ -194,7 +200,7 @@ private:
     int doubts[2][2][512], kind[maxPly], highRisk[maxPly], lowRisk[maxPly];
     int extensions[maxPly] = {};
     bool checked[maxPly + 1] = {};
-    int reductions[64][64] = {};
+    int reductions[64][64] = {}, lateLimit[2][64] = {};
     Limits limits;
     std::uint64_t nodes = 0;
     std::chrono::steady_clock::time_point start;
@@ -346,6 +352,7 @@ private:
     void scoreMoves(const Board& board, const MoveList& moves, int* scores, Move first, int ply) {
         const auto* pairs = ply > 0 && path[ply - 1] != noMove ? replies[moved[ply - 1]][path[ply - 1].to()] : nullptr;
         const auto* follows = ply > 1 && path[ply - 2] != noMove ? plans[board.turn][moved[ply - 2]][path[ply - 2].to()] : nullptr;
+        const Move answer = pairs ? answers[board.turn][moved[ply - 1]][path[ply - 1].to()] : noMove;
         for (int i = 0; i < moves.size; ++i) {
             Move move = moves.moves[i];
             if (move == first) scores[i] = 10'000'000;
@@ -358,6 +365,7 @@ private:
             }
             else if (move == killers[ply][0]) scores[i] = 900'000;
             else if (move == killers[ply][1]) scores[i] = 800'000;
+            else if (move == answer) scores[i] = 700'000;
             else {
                 const Piece piece = board.squares[move.from()];
                 scores[i] = habit(board.turn, move, ply);
@@ -369,7 +377,9 @@ private:
 
     static Move pick(const Board& board, MoveList& moves, int* scores, int index) {
         while (true) {
-            int top = int(std::max_element(scores + index, scores + moves.size) - scores);
+            int highest = scores[index], top = moves.size;
+            for (int i = index; i < moves.size; ++i) highest = std::max(highest, scores[i]);
+            for (int i = index; i < moves.size; ++i) top = std::min(top, scores[i] == highest ? i : moves.size);
             if (scores[top] > openCapture - 500'000 && scores[top] < openCapture + 500'000) {
                 scores[top] += (earns(board, moves.moves[top], 0) ? soundCapture : lossCapture) - openCapture;
                 continue;
@@ -474,7 +484,7 @@ private:
         MoveList tried, taken;
 
         bool lonely = false;
-        if (ply > 0 && alone && ready && depth >= 7 && entry.bound != Upper && 2 * entry.depth >= depth
+        if (ply > 0 && alone && ready && depth >= 7 && entry.bound != Upper && entry.depth >= depth - 3
             && std::abs(fromTable(entry.score, ply)) < mateRange && extensions[ply] <= rootDepth) {
             const int bar = fromTable(entry.score, ply) - singularMargin * depth / 16;
             skipped[ply] = first;
@@ -495,13 +505,22 @@ private:
             if (depth >= 3 && i >= 2) near = std::max(1, depth - (usualCut + (improving ? 0 : cutTense)) / 1024 + (scores[i] > 0));
             bool hopeless = false;
             if (ply > 0 && top > -mateRange && !inCheck && board.hasPieces(board.turn)) {
-                if (quiet && near <= 7)
-                    hopeless = tried.size >= lateBase + ((improving ? 2 : 1) * lateScale << depth) / 1024
+                if (quiet && near <= 5)
+                    hopeless = tried.size >= lateLimit[improving][std::min(depth, 63)]
                             || (near <= 4 && scores[i] < -3500 * near)
                             || eval + (futileBase + futileSlope * near) * lowRisk[ply] / 64 <= alpha;
-                if (hopeless && !check) continue;
+                if (hopeless && !check) {
+                    int kept = i + 1;
+                    for (int j = i + 1; j < moves.size; ++j) {
+                        if (board.isQuiet(moves.moves[j]) && !board.givesCheck(moves.moves[j], checks)) continue;
+                        scores[kept] = scores[j];
+                        moves.moves[kept++] = moves.moves[j];
+                    }
+                    moves.size = kept;
+                    continue;
+                }
                 const int allowed = quiet ? quietLoss * near + std::clamp(scores[i] * lossHistory / 16384, -60, 60) : captureLoss * depth;
-                if (near <= 6 && scores[i] < 800'000 && !earns(board, move, -allowed)) continue;
+                if (near <= 7 && scores[i] < 800'000 && danger[ply] & (bit(move.from()) | bit(move.to())) && !earns(board, move, -allowed)) continue;
             }
 
             Board next = board;
@@ -553,6 +572,7 @@ private:
                 if (quiet) {
                     reward(board, move, ply, praise);
                     for (Move other : tried) reward(board, other, ply, -blame);
+                    if (ply > 0 && path[ply - 1] != noMove) answers[board.turn][moved[ply - 1]][path[ply - 1].to()] = move;
                     if (move != killers[ply][0]) {
                         killers[ply][1] = killers[ply][0];
                         killers[ply][0] = move;

@@ -2,7 +2,7 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 02.05 · **Language:** C++
+**Version:** 02.06 · **Language:** C++
 
 Open `play.html` in a browser to play.
 
@@ -23,6 +23,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
+- **02.06** (~3240 elo)**:** searches about a quarter faster; remembers replies that worked, looks deeper when one move clearly stands out, and has its search retuned for short and long thinking together
 - **02.05** (~3200 elo)**:** a small neural network, trained on endgames, takes over when seven or fewer pieces are left; wins and holds far more of them, such as bishop and knight against a lone king
 - **02.04** (~3190 elo)**:** learns where its own judgement is unreliable and searches those positions with more care; fixes mistakes in how it handled captures and checks; slightly faster
 - **02.03** (~3180 elo)**:** judges attacks on the king better, especially checks and several attackers at once; searches about a quarter faster

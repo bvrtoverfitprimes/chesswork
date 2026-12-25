@@ -191,9 +191,9 @@ constexpr int relative(Color color, int square) { return color == White ? square
 constexpr int mirrored(int square) { return square / 8 * 4 + std::min(square % 8, 7 - square % 8); }
 constexpr Bitboard forwardOne(Color color, Bitboard b) { return color == White ? b << 8 : b >> 8; }
 
-int distance(int a, int b) {
-    return std::max(std::abs(a % 8 - b % 8), std::abs(a / 8 - b / 8));
-}
+std::uint8_t distances[64][64];
+
+inline int distance(int a, int b) { return distances[a][b]; }
 
 Bitboard pawnControlOf(Color color, Bitboard pawns) {
     const Bitboard west = pawns & ~fileA, east = pawns & ~(fileA << 7);
@@ -211,6 +211,7 @@ void initEvaluation() {
         adjacentFiles[square] = (file > 0 ? fileA << (file - 1) : 0) | (file < 7 ? fileA << (file + 1) : 0);
         const Bitboard files = adjacentFiles[square] | fileA << file;
         for (int other = 0; other < 64; ++other) {
+            distances[square][other] = std::uint8_t(std::max(std::abs(file - other % 8), std::abs(square / 8 - other / 8)));
             wideRing[square] |= distance(square, other) == 2 ? bit(other) : 0;
             if (!(files & bit(other))) continue;
             passedSpan[White][square] |= other / 8 > square / 8 ? bit(other) : 0;
@@ -257,60 +258,63 @@ struct Evaluation {
         danger[us] += dangerWeights[term] * count;
     }
 
+    template <Piece piece>
     void pieces(Color us) {
         const Color them = !us;
         const Bitboard ownPawns = board.of(us, Pawn), enemyPawns = board.of(them, Pawn);
         const Bitboard useful = ~(pawnControl[them] | (ownPawns & forwardOne(them, all)) | board.of(us, King));
         const int ownKing = board.king(us), enemyKing = board.king(them), pawnCount = std::popcount(ownPawns);
 
-        for (Piece piece : {Knight, Bishop, Rook, Queen}) {
-            const int row = piece - Knight;
-            Bitboard through = all;
-            if (piece == Bishop) through ^= board.of(us, Queen);
-            if (piece == Rook) through ^= board.of(us, Queen) | board.of(us, Rook);
-            for (Bitboard movers = board.of(us, piece); movers;) {
-                const int square = popLowest(movers);
-                const Bitboard reach = pieceAttacks(piece, square, through);
-                add(us, MobilityTerm + row * 28 + std::popcount(reach & useful));
-                add(us, PawnCountTerm + row * 9 + pawnCount);
-                add(us, OwnKingTerm + row * 8 + distance(square, ownKing));
-                add(us, EnemyKingTerm + row * 8 + distance(square, enemyKing));
-                attacksTwice[us] |= attacks[us] & reach;
-                attacks[us] |= reach;
-                army[us] |= reach;
-                (piece <= Bishop ? minorAttacks : piece == Rook ? rookAttacksOf : queenAttacks)[us] |= reach;
+        const int row = piece - Knight;
+        Bitboard through = all;
+        if (piece == Bishop) through ^= board.of(us, Queen);
+        if (piece == Rook) through ^= board.of(us, Queen) | board.of(us, Rook);
+        for (Bitboard movers = board.of(us, piece); movers;) {
+            const int square = popLowest(movers);
+            const Bitboard reach = pieceAttacks(piece, square, through);
+            add(us, MobilityTerm + row * 28 + std::popcount(reach & useful));
+            add(us, PawnCountTerm + row * 9 + pawnCount);
+            add(us, OwnKingTerm + row * 8 + distance(square, ownKing));
+            add(us, EnemyKingTerm + row * 8 + distance(square, enemyKing));
+            attacksTwice[us] |= attacks[us] & reach;
+            attacks[us] |= reach;
+            army[us] |= reach;
+            (piece <= Bishop ? minorAttacks : piece == Rook ? rookAttacksOf : queenAttacks)[us] |= reach;
 
-                if (piece == Knight) knightReach[us] |= reach;
-                if (piece == Bishop) bishopReach[us] |= reach;
+            if (piece == Knight) knightReach[us] |= reach;
+            if (piece == Bishop) bishopReach[us] |= reach;
 
-                const Bitboard near = reach & kingAttacks[enemyKing], wide = reach & wideRing[enemyKing];
-                if (near) {
-                    endanger(us, AttackerDanger + row);
-                    ++hunters[us];
-                }
-                endanger(us, NearDanger, std::popcount(near));
-                endanger(us, WideDanger, std::popcount(wide));
+            const Bitboard near = reach & kingAttacks[enemyKing], wide = reach & wideRing[enemyKing];
+            if (near) {
+                endanger(us, AttackerDanger + row);
+                ++hunters[us];
+            }
+            endanger(us, NearDanger, std::popcount(near));
+            endanger(us, WideDanger, std::popcount(wide));
 
-                const Bitboard file = fileA << square % 8;
-                if (piece == Rook && !(file & ownPawns)) add(us, file & enemyPawns ? HalfOpenFileTerm : OpenFileTerm);
-                if (piece <= Bishop) {
-                    if (relative(us, square) / 8 >= 3 && pawnControl[us] & bit(square)
-                        && !(passedSpan[us][square] & adjacentFiles[square] & enemyPawns)) add(us, OutpostTerm + row);
-                    if (forwardOne(us, bit(square)) & board.pieces[Pawn]) add(us, BehindPawnTerm + row);
-                }
-                if (piece == Queen) {
-                    if (bishopAttacks(square, 0) & board.of(them, Bishop)) add(us, QueenLineTerm);
-                    if (rookAttacks(square, 0) & board.of(them, Rook)) add(us, QueenLineTerm + 1);
-                }
-                if (piece == Rook && rookAttacks(square, all) & file & board.of(us, Rook)) add(us, RookPairTerm);
-                if (piece == Bishop) {
-                    const Bitboard walls = bishopAttacks(square, board.pieces[Pawn]);
-                    add(us, BishopLineTerm + std::min(std::popcount(walls) / 2, 7));
-                    const Bitboard colour = darkSquares & bit(square) ? darkSquares : ~darkSquares;
-                    add(us, BishopColourTerm + std::popcount(ownPawns & colour));
-                }
+            const Bitboard file = fileA << square % 8;
+            if (piece == Rook && !(file & ownPawns)) add(us, file & enemyPawns ? HalfOpenFileTerm : OpenFileTerm);
+            if (piece <= Bishop) {
+                if (relative(us, square) / 8 >= 3 && pawnControl[us] & bit(square)
+                    && !(passedSpan[us][square] & adjacentFiles[square] & enemyPawns)) add(us, OutpostTerm + row);
+                if (forwardOne(us, bit(square)) & board.pieces[Pawn]) add(us, BehindPawnTerm + row);
+            }
+            if (piece == Queen) {
+                if (bishopAttacks(square, 0) & board.of(them, Bishop)) add(us, QueenLineTerm);
+                if (rookAttacks(square, 0) & board.of(them, Rook)) add(us, QueenLineTerm + 1);
+            }
+            if (piece == Rook && rookAttacks(square, all) & file & board.of(us, Rook)) add(us, RookPairTerm);
+            if (piece == Bishop) {
+                const Bitboard walls = bishopAttacks(square, board.pieces[Pawn]);
+                add(us, BishopLineTerm + std::min(std::popcount(walls) / 2, 7));
+                const Bitboard colour = darkSquares & bit(square) ? darkSquares : ~darkSquares;
+                add(us, BishopColourTerm + std::popcount(ownPawns & colour));
             }
         }
+    }
+
+    void pieces(Color us) {
+        pieces<Knight>(us), pieces<Bishop>(us), pieces<Rook>(us), pieces<Queen>(us);
         if (std::popcount(board.of(us, Bishop)) >= 2) add(us, BishopPairTerm);
     }
 
@@ -404,7 +408,7 @@ struct Evaluation {
         const Bitboard officers = enemy & ~board.pieces[Pawn];
 
         for (Piece piece : {Pawn, Knight, Bishop, Rook, Queen}) {
-            const Bitboard targets = enemy & board.pieces[piece];
+            const Bitboard targets = enemy & board.pieces[piece] & attacks[us];
             if (!targets) continue;
             if (piece != Pawn) add(us, PawnThreatTerm + int(piece), std::popcount(targets & pawnControl[us]));
             add(us, MinorThreatTerm + int(piece), std::popcount(targets & minorAttacks[us]));
@@ -452,6 +456,7 @@ struct Evaluation {
         const Bitboard checks[] = {knightReach[us] & knightAttacks[king], bishopReach[us] & diagonal, rookAttacksOf[us] & straight,
                                    queenAttacks[us] & (straight | diagonal)};
         for (int row = 0; row < 4; ++row) {
+            if (!(checks[row] & landing)) continue;
             endanger(us, FreeCheckDanger + row, std::min(std::popcount(checks[row] & landing & ~attacks[them]), 3));
             endanger(us, BackedCheckDanger + row, std::min(std::popcount(checks[row] & backed), 3));
         }
@@ -906,7 +911,7 @@ int main() {
         std::string command;
         input >> command;
         if (command == "uci") {
-            std::cout << "id name Birbal 02.05\nid author Himaghna\n"
+            std::cout << "id name Birbal 02.06\nid author Himaghna\n"
                       << "option name Hash type spin default " << tableMegabytes << " min 1 max " << maxMegabytes << '\n'
                       << "option name Move Overhead type spin default " << defaultReserve << " min 0 max " << maxReserve << '\n'
                       << "uciok" << std::endl;
