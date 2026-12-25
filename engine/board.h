@@ -149,6 +149,8 @@ inline void initKeys() {
 
 }
 
+inline Bitboard straightRays[64], diagonalRays[64];
+
 inline void initBoard() {
     using namespace setup;
     initKeys();
@@ -160,6 +162,8 @@ inline void initBoard() {
         pawnAttacks[Black][a] = leap(a, {{-1, -1}, {1, -1}});
         knightAttacks[a] = leap(a, knightSteps);
         kingAttacks[a] = leap(a, rookSteps) | leap(a, bishopSteps);
+        straightRays[a] = rookAttacks(a, 0);
+        diagonalRays[a] = bishopAttacks(a, 0);
         for (Piece piece : {Bishop, Rook}) {
             for (Bitboard targets = pieceAttacks(piece, a, 0); targets;) {
                 int b = popLowest(targets);
@@ -170,26 +174,31 @@ inline void initBoard() {
     }
 }
 
-struct Score {
-    std::int64_t both = 0;
+template <class Whole>
+struct Pair {
+    static constexpr int half = sizeof(Whole) * 4;
+    Whole both = 0;
 
-    constexpr Score() = default;
-    constexpr Score(int middle, int end) : both(std::int64_t(middle) * (1LL << 32) + end) {}
+    constexpr Pair() = default;
+    constexpr Pair(int middle, int end) : both(Whole(middle) * (Whole(1) << half) + end) {}
 
-    constexpr int end() const { return int(std::uint32_t(both)); }
-    constexpr int middle() const { return int((both - end()) >> 32); }
-    constexpr Score operator+(Score other) const { return both + other.both; }
-    constexpr Score operator-(Score other) const { return both - other.both; }
-    constexpr Score operator*(int factor) const { return both * factor; }
-    constexpr Score& operator+=(Score other) { return *this = *this + other; }
+    constexpr int end() const { return half == 16 ? std::int16_t(both) : std::int32_t(both); }
+    constexpr int middle() const { return int((both - end()) >> half); }
+    constexpr Pair operator+(Pair other) const { return both + other.both; }
+    constexpr Pair operator-(Pair other) const { return both - other.both; }
+    constexpr Pair operator*(int factor) const { return both * factor; }
+    constexpr Pair& operator+=(Pair other) { return *this = *this + other; }
 
 private:
-    constexpr Score(std::int64_t both) : both(both) {}
+    constexpr Pair(Whole both) : both(both) {}
 };
+
+using Score = Pair<std::int32_t>;
+using WideScore = Pair<std::int64_t>;
 
 constexpr Score material[] = {{85, 115}, {325, 295}, {335, 320}, {480, 540}, {970, 980}, {0, 0}};
 
-inline Score placement[2][6][64];
+inline WideScore placement[2][6][64];
 constexpr int phaseWeight[] = {0, 1, 1, 2, 4, 0};
 
 constexpr std::string_view pieceLetters = "pnbrqk";
@@ -239,7 +248,7 @@ struct Board {
     Bitboard pieces[6] = {};
     Bitboard colors[2] = {};
     std::uint64_t key = 0, pawnKey = 0;
-    Score placed;
+    WideScore placed;
     int phase = 0;
     Piece squares[64];
     Color turn = White;
@@ -306,8 +315,8 @@ struct Board {
         return pawnAttacks[!by][square] & of(by, Pawn)
             || knightAttacks[square] & of(by, Knight)
             || kingAttacks[square] & of(by, King)
-            || bishopAttacks(square, occupied) & (of(by, Bishop) | of(by, Queen))
-            || rookAttacks(square, occupied) & (of(by, Rook) | of(by, Queen));
+            || (diagonalRays[square] & (of(by, Bishop) | of(by, Queen)) && bishopAttacks(square, occupied) & (of(by, Bishop) | of(by, Queen)))
+            || (straightRays[square] & (of(by, Rook) | of(by, Queen)) && rookAttacks(square, occupied) & (of(by, Rook) | of(by, Queen)));
     }
 
     struct Checks { Bitboard squares[6], screens; };
@@ -317,7 +326,7 @@ struct Board {
         const Bitboard straight = rookAttacks(rival, occupied()), diagonal = bishopAttacks(rival, occupied());
         Checks found = {{pawnAttacks[!turn][rival], knightAttacks[rival], diagonal, straight, straight | diagonal, 0}, 0};
         const Bitboard own = colors[turn], near = (straight | diagonal) & own;
-        for (Bitboard snipers = own & ((rookAttacks(rival, 0) & (pieces[Rook] | pieces[Queen])) | (bishopAttacks(rival, 0) & (pieces[Bishop] | pieces[Queen]))); snipers;) {
+        for (Bitboard snipers = rays(rival, turn); snipers;) {
             const Bitboard gap = between[rival][popLowest(snipers)] & occupied();
             if (std::popcount(gap) == 1) found.screens |= gap & near;
         }
@@ -332,6 +341,10 @@ struct Board {
             return next.inCheck();
         }
         return known.squares[squares[from]] & bit(to) || (known.screens & bit(from) && !(line[king(!turn)][from] & bit(to)));
+    }
+
+    Bitboard rays(int square, Color by) const {
+        return colors[by] & ((straightRays[square] & (pieces[Rook] | pieces[Queen])) | (diagonalRays[square] & (pieces[Bishop] | pieces[Queen])));
     }
 
     Piece captured(Move move) const { return move.kind() == EnPassant ? Pawn : squares[move.to()]; }
@@ -369,14 +382,16 @@ struct Board {
         pass();
     }
 
+    MoveList moves() const { return moves(inCheck()); }
+
     template <bool NoisyOnly = false>
-    MoveList moves() const {
+    MoveList moves(bool attacked) const {
         MoveList list;
         const Color us = turn, them = !turn;
         const Bitboard own = colors[us], enemy = colors[them], all = occupied();
         const Bitboard wanted = NoisyOnly ? enemy : ~own;
         const int kingSquare = king(us);
-        const Bitboard checkers = attackers(kingSquare, them, all);
+        const Bitboard checkers = attacked ? attackers(kingSquare, them, all) : 0;
 
         for (Bitboard targets = kingAttacks[kingSquare] & wanted; targets;) {
             int to = popLowest(targets);
@@ -387,11 +402,9 @@ struct Board {
         const Bitboard evasions = checkers ? checkers | between[kingSquare][lowest(checkers)] : ~0ULL;
 
         Bitboard pinned = 0;
-        Bitboard pinners = enemy & ((rookAttacks(kingSquare, enemy) & (pieces[Rook] | pieces[Queen]))
-                                  | (bishopAttacks(kingSquare, enemy) & (pieces[Bishop] | pieces[Queen])));
-        while (pinners) {
-            Bitboard blockers = between[kingSquare][popLowest(pinners)] & own;
-            if (std::popcount(blockers) == 1) pinned |= blockers;
+        for (Bitboard pinners = rays(kingSquare, them); pinners;) {
+            Bitboard blockers = between[kingSquare][popLowest(pinners)] & all;
+            if (std::popcount(blockers) == 1) pinned |= blockers & own;
         }
         auto allowed = [&](int from) { return pinned & bit(from) ? evasions & line[kingSquare][from] : evasions; };
 
@@ -471,7 +484,7 @@ private:
         colors[color] ^= bit(square);
         squares[square] = Empty;
         toggleKeys(color, piece, square);
-        placed += Score{} - placement[color][piece][square];
+        placed += WideScore{} - placement[color][piece][square];
         phase -= phaseWeight[piece];
     }
 

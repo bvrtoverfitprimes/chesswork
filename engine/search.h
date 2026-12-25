@@ -37,13 +37,10 @@ inline bool regains(const Board& board, int square, Color side, Bitboard occupie
     Bitboard attackers = board.attackers(square, side, occupied) & occupied;
     if (attackers) {
         const int king = board.king(side);
-        for (Bitboard candidates = attackers & ~bit(king) & pieceAttacks(Queen, king, occupied); candidates;) {
-            const int from = popLowest(candidates);
-            if (line[king][from] & bit(square)) continue;
-            const Bitboard behind = line[king][from] & occupied & ~bit(from);
-            const bool straight = king % 8 == from % 8 || king / 8 == from / 8;
-            const Bitboard sliders = board.colors[!side] & (board.pieces[Queen] | board.pieces[straight ? Rook : Bishop]);
-            if (pieceAttacks(straight ? Rook : Bishop, king, occupied ^ bit(from)) & behind & sliders) attackers ^= bit(from);
+        for (Bitboard snipers = board.rays(king, !side) & occupied; snipers;) {
+            const int sniper = popLowest(snipers);
+            const Bitboard shield = between[king][sniper] & occupied;
+            if (std::popcount(shield) == 1 && !(line[king][sniper] & bit(square))) attackers &= ~shield;
         }
     }
     if (!attackers) return false;
@@ -355,7 +352,7 @@ private:
         const Move answer = pairs ? answers[board.turn][moved[ply - 1]][path[ply - 1].to()] : noMove;
         for (int i = 0; i < moves.size; ++i) {
             Move move = moves.moves[i];
-            if (move == first) scores[i] = 10'000'000;
+            if (move == first) scores[i] = 8'000'000;
             else if (!board.isQuiet(move)) {
                 int victim = exchangeValue[board.captured(move)], attacker = exchangeValue[board.squares[move.from()]];
                 const bool sound = victim >= attacker && move.kind() != Promotion;
@@ -377,9 +374,9 @@ private:
 
     static Move pick(const Board& board, MoveList& moves, int* scores, int index) {
         while (true) {
-            int highest = scores[index], top = moves.size;
-            for (int i = index; i < moves.size; ++i) highest = std::max(highest, scores[i]);
-            for (int i = index; i < moves.size; ++i) top = std::min(top, scores[i] == highest ? i : moves.size);
+            int highest = INT32_MIN;
+            for (int i = index; i < moves.size; ++i) highest = std::max(highest, scores[i] * 256 + 255 - i);
+            const int top = 255 - (highest & 255);
             if (scores[top] > openCapture - 500'000 && scores[top] < openCapture + 500'000) {
                 scores[top] += (earns(board, moves.moves[top], 0) ? soundCapture : lossCapture) - openCapture;
                 continue;
@@ -463,7 +460,7 @@ private:
         }
         if (depth >= 4 && alone && first == noMove && (wide || cutNode)) --depth;
 
-        MoveList moves = board.moves();
+        MoveList moves = board.moves(inCheck);
         if (!moves.size) return inCheck ? ply - mate : 0;
         if (ply == 0) {
             auto skip = [&](Move move) { return std::find(excluded.begin(), excluded.end(), move) != excluded.end(); };
@@ -474,7 +471,7 @@ private:
         const bool ready = found != moves.moves + moves.size;
         if (ready) {
             std::swap(moves.moves[0], *found);
-            scores[0] = 10'000'000;
+            scores[0] = 8'000'000;
         }
         else scoreMoves(board, moves, scores, noMove, ply);
 
@@ -614,7 +611,7 @@ private:
         const int original = alpha;
         alpha = std::max(alpha, top);
 
-        MoveList moves = inCheck ? board.moves() : board.moves<true>();
+        MoveList moves = inCheck ? board.moves(true) : board.moves<true>(false);
         if (inCheck && !moves.size) return ply - mate;
         if (inCheck) danger[ply] = attackedBy(board, !board.turn);
         int scores[256];
