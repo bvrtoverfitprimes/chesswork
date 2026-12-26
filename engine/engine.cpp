@@ -1182,7 +1182,7 @@ struct EndgameNet {
             for (int k = 0; k < 4; ++k) out[k] += value * tail.outer[type][j][k];
         }
         const float loss = std::exp(out[0] - out[1]), win = std::exp(out[2] - out[1]);
-        return {(win - loss) / (1 + win + loss), std::expm1(std::clamp(out[3], 0.0f, 1.05f) * std::log(101.0f))};
+        return {(win - loss) / (1 + win + loss), out[3]};
     }
 };
 
@@ -1205,7 +1205,8 @@ int endgameScore(const Board& board, const Bitboard* attacks, int score) {
         left += 5 + (board.colors[White] & bit(square) ? 7 - square / 8 : square / 8);
     }
     const float trust = std::min((sure - 0.97f) * 100, 1.0f);
-    return int(gentle * (1 - trust) + trust * lead * (winning + 15 * (100 - away) + 300 * (33 - left)));
+    const float plies = std::expm1(std::clamp(away, 0.0f, 1.05f) * std::log(101.0f));
+    return int(gentle * (1 - trust) + trust * lead * (winning + 15 * (100 - plies) + 300 * (33 - left)));
 }
 
 struct CachedScore {
@@ -1422,7 +1423,9 @@ int main() {
     Game game;
     int reserve = defaultReserve;
     std::thread worker;
+    bool endless = false;
     auto finish = [&] {
+        if (endless) search.stopped = true;
         if (worker.joinable()) worker.join();
     };
 
@@ -1432,10 +1435,9 @@ int main() {
         std::string command;
         input >> command;
         if (command == "uci") {
-            std::cout << "id name Birbal 02.07\nid author Himaghna\n"
-                      << "option name Hash type spin default " << tableMegabytes << " min 1 max " << maxMegabytes << '\n'
-                      << "option name Move Overhead type spin default " << defaultReserve << " min 0 max " << maxReserve << '\n'
-                      << "uciok" << std::endl;
+            say("id name Birbal 02.08\nid author Himaghna\noption name Hash type spin default " + std::to_string(tableMegabytes)
+                + " min 1 max " + std::to_string(maxMegabytes) + "\noption name Move Overhead type spin default "
+                + std::to_string(defaultReserve) + " min 0 max " + std::to_string(maxReserve) + "\nuciok");
         }
         else if (command == "setoption") {
             finish();
@@ -1448,7 +1450,7 @@ int main() {
             if (name == "hash") search.resize(std::clamp(value, 1, maxMegabytes));
             else if (name == "moveoverhead") reserve = std::clamp(value, 0, maxReserve);
         }
-        else if (command == "isready") std::cout << "readyok" << std::endl;
+        else if (command == "isready") say("readyok");
         else if (command == "stop" || command == "quit") {
             search.stopped = true;
             finish();
@@ -1464,17 +1466,19 @@ int main() {
         }
         else if (command == "go") {
             finish();
+            const Limits limits = parseLimits(input, game.board.turn, reserve);
+            endless = limits.endless();
             search.stopped = false;
-            worker = std::thread([game, limits = parseLimits(input, game.board.turn, reserve)] {
+            worker = std::thread([game, limits] {
                 Move move = search.think(game.board, game.keys, limits);
-                std::cout << "bestmove " << (move == noMove ? "0000" : move.text()) << std::endl;
+                say("bestmove " + (move == noMove ? "0000" : move.text()));
             });
         }
-        else if (command == "eval") std::cout << "eval " << evaluate(game.board) << std::endl;
+        else if (command == "eval") say("eval " + std::to_string(evaluate(game.board)));
         else if (command == "perft") {
             int depth = 1;
             input >> depth;
-            std::cout << "nodes " << perft(game.board, depth) << std::endl;
+            say("nodes " + std::to_string(perft(game.board, depth)));
         }
     }
     finish();

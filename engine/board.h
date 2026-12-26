@@ -30,23 +30,38 @@ inline int popLowest(Bitboard& b) {
     return square;
 }
 
+#ifdef __BMI2__
+
+using Reach = std::uint16_t;
+
 struct Magic {
-    Bitboard mask;
-    Bitboard factor;
-    Bitboard* table;
+    Bitboard mask, rays, factor;
+    Reach* table;
     int shift;
 
-    Bitboard& operator[](Bitboard occupied) const {
-#ifdef __BMI2__
-        return table[_pext_u64(occupied, mask)];
-#else
-        return table[(occupied & mask) * factor >> shift];
-#endif
-    }
+    Reach& slot(Bitboard occupied) const { return table[_pext_u64(occupied, mask)]; }
+    Reach pack(Bitboard attacks) const { return Reach(_pext_u64(attacks, rays)); }
+    Bitboard operator[](Bitboard occupied) const { return _pdep_u64(slot(occupied), rays); }
 };
 
+#else
+
+using Reach = Bitboard;
+
+struct Magic {
+    Bitboard mask, rays, factor;
+    Reach* table;
+    int shift;
+
+    Reach& slot(Bitboard occupied) const { return table[(occupied & mask) * factor >> shift]; }
+    Reach pack(Bitboard attacks) const { return attacks; }
+    Bitboard operator[](Bitboard occupied) const { return slot(occupied); }
+};
+
+#endif
+
 inline Magic rookMagics[64], bishopMagics[64];
-inline Bitboard rookTable[102400], bishopTable[5248];
+inline Reach rookTable[102400], bishopTable[5248];
 inline Bitboard pawnAttacks[2][64], knightAttacks[64], kingAttacks[64];
 inline Bitboard between[64][64], line[64][64];
 inline std::uint64_t pieceKeys[2][6][64], castlingKeys[16], enPassantKeys[65], turnKey;
@@ -109,18 +124,19 @@ inline Bitboard blockerMask(int square, Steps steps) {
 inline bool fillTable(const Magic& magic, const std::vector<Entry>& entries) {
     std::fill_n(magic.table, entries.size(), 0);
     for (auto [blockers, attacks] : entries) {
-        Bitboard& slot = magic[blockers];
-        if (slot && slot != attacks) return false;
-        slot = attacks;
+        Reach& slot = magic.slot(blockers);
+        if (slot && slot != magic.pack(attacks)) return false;
+        slot = magic.pack(attacks);
     }
     return true;
 }
 
-inline void initMagics(Magic (&magics)[64], Bitboard* table, Steps steps) {
+inline void initMagics(Magic (&magics)[64], Reach* table, Steps steps) {
     std::mt19937_64 random(2026);
     for (int square = 0; square < 64; ++square) {
         Magic& magic = magics[square];
         magic.mask = blockerMask(square, steps);
+        magic.rays = slide(square, 0, steps);
         magic.shift = 64 - std::popcount(magic.mask);
         magic.table = table;
 
@@ -274,7 +290,11 @@ struct Board {
             if (rights.find(castlingLetters[i]) != std::string::npos && squares[i < 2 ? 4 : 60] == King
                 && squares[(i < 2 ? 0 : 56) + (i % 2 ? 0 : 7)] == Rook) castling |= 1 << i;
         key ^= castlingKeys[castling] ^ (turn == Black ? turnKey : 0);
-        if (target.size() == 2) setEnPassant((target[1] - '1') * 8 + target[0] - 'a');
+        if (target.size() == 2 && target[0] >= 'a' && target[0] <= 'h' && target[1] == (turn == White ? '6' : '3')) {
+            const int passed = (target[1] - '1') * 8 + target[0] - 'a';
+            const Bitboard jumper = bit(turn == White ? passed - 8 : passed + 8);
+            if (squares[passed] == Empty && of(!turn, Pawn) & jumper) setEnPassant(passed);
+        }
     }
 
     static bool legible(const std::string& fen) {
@@ -377,6 +397,14 @@ struct Board {
         if (kind == DoublePush) setEnPassant(to + behind);
     }
 
+    std::uint64_t roughKey(Move move) const {
+        const int from = move.from(), to = move.to();
+        const auto& keys = pieceKeys[turn][squares[from]];
+        const std::uint64_t taken = squares[to] == Empty ? 0 : pieceKeys[!turn][squares[to]][to];
+        const std::uint64_t rights = castlingKeys[castling] ^ castlingKeys[castling & ~(rightsLostAt(from) | rightsLostAt(to))];
+        return key ^ keys[from] ^ keys[to] ^ taken ^ rights ^ enPassantKeys[enPassant] ^ turnKey;
+    }
+
     void playNull() {
         ++halfmoves;
         pass();
@@ -385,7 +413,7 @@ struct Board {
     MoveList moves() const { return moves(inCheck()); }
 
     template <bool NoisyOnly = false>
-    MoveList moves(bool attacked) const {
+    MoveList moves(bool attacked, Bitboard unsafe = ~0ULL) const {
         MoveList list;
         const Color us = turn, them = !turn;
         const Bitboard own = colors[us], enemy = colors[them], all = occupied();
@@ -395,7 +423,8 @@ struct Board {
 
         for (Bitboard targets = kingAttacks[kingSquare] & wanted; targets;) {
             int to = popLowest(targets);
-            if (!isAttacked(to, them, all ^ bit(kingSquare))) list.add({kingSquare, to});
+            const bool clear = !attacked && !(unsafe & bit(to));
+            if (clear || !isAttacked(to, them, all ^ bit(kingSquare))) list.add({kingSquare, to});
         }
         if (std::popcount(checkers) > 1) return list;
 
