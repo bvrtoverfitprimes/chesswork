@@ -26,7 +26,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <summary><b>Version history</b></summary>
 
 - **03.00:** a small neural network, trained only on Birbal's own judgement of positions, now works alongside the written evaluation and replaces many of its finer rules; simpler search; training code included; much faster
-- **02.08** (~3360 elo)**:** trusts what it remembers about a position more and learns from more of its moves; slightly faster; fixes garbled replies, ignored commands and impossible en passant squares
+- **02.08:** trusts what it remembers about a position more and learns from more of its moves; slightly faster; fixes garbled replies, ignored commands and impossible en passant squares
 - **02.07:** a much larger evaluation, trained on Birbal's own games, that places pieces by where both kings stand and knows more about pawns and closed positions; runs faster than before
 - **02.06** (~3240 elo)**:** searches about a quarter faster; remembers replies that worked, looks deeper when one move clearly stands out, and has its search retuned for short and long thinking together
 - **02.05** (~3200 elo)**:** a small neural network, trained on endgames, takes over when seven or fewer pieces are left; wins and holds far more of them, such as bishop and knight against a lone king
