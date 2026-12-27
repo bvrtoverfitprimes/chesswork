@@ -2,7 +2,7 @@
 
 A serious amateur attempt at a chess engine.
 
-**Version:** 02.08 · **Language:** C++
+**Version:** 03.00 · **Language:** C++
 
 Open `play.html` in a browser to play.
 
@@ -11,7 +11,9 @@ Open `play.html` in a browser to play.
 
 - **Board:** legal moves only, checked against known move counts
 - **Search:** alpha-beta with pruning, move ordering and a memory of seen positions
-- **Evaluation:** material, piece placement, mobility, pawns, king safety and threats
+- **Evaluation:** material, piece placement, mobility, pawns, king safety and threats, refined by a small neural network
+- **Endgames:** a second small network takes over when seven or fewer pieces are left
+- **Training:** the `training` folder has the code that plays and scores positions and trains the evaluation network on them
 - **Browser play:** the same C++ engine compiled to WebAssembly
 
 </details>
@@ -23,6 +25,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
+- **03.00:** a small neural network, trained only on Birbal's own judgement of positions, now works alongside the written evaluation and replaces many of its finer rules; simpler search; training code included; much faster
 - **02.08** (~3360 elo)**:** trusts what it remembers about a position more and learns from more of its moves; slightly faster; fixes garbled replies, ignored commands and impossible en passant squares
 - **02.07:** a much larger evaluation, trained on Birbal's own games, that places pieces by where both kings stand and knows more about pawns and closed positions; runs faster than before
 - **02.06** (~3240 elo)**:** searches about a quarter faster; remembers replies that worked, looks deeper when one move clearly stands out, and has its search retuned for short and long thinking together

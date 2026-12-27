@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <cstdint>
@@ -397,7 +398,28 @@ struct Board {
         if (kind == DoublePush) setEnPassant(to + behind);
     }
 
-    std::uint64_t roughKey(Move move) const {
+    bool surelyLegal(Move move) const {
+        const int from = move.from(), to = move.to(), forward = turn == White ? 8 : -8;
+        const Bitboard all = occupied();
+        const Piece piece = squares[from];
+        if (!(colors[turn] & bit(from)) || colors[turn] & bit(to) || piece == King) return false;
+        if (piece == Pawn) {
+            if (move.kind() == Quiet) {
+                if (to / 8 == 0 || to / 8 == 7) return false;
+                if (!(pawnAttacks[turn][from] & colors[!turn] & bit(to)) && !(to == from + forward && squares[to] == Empty)) return false;
+            }
+            else if (move.kind() != DoublePush || from / 8 != (turn == White ? 1 : 6) || to != from + 2 * forward
+                     || squares[from + forward] != Empty || squares[to] != Empty) return false;
+        }
+        else if (move.kind() != Quiet || !(pieceAttacks(piece, from, all) & bit(to))) return false;
+        const int home = king(turn);
+        if (!((straightRays[home] | diagonalRays[home]) & bit(from)) || line[home][from] & bit(to)) return true;
+        const Bitboard rest = all ^ bit(from);
+        return !(rookAttacks(home, rest) & (pieces[Rook] | pieces[Queen]) & colors[!turn] & ~bit(to))
+            && !(bishopAttacks(home, rest) & (pieces[Bishop] | pieces[Queen]) & colors[!turn] & ~bit(to));
+    }
+
+    [[gnu::always_inline]] std::uint64_t roughKey(Move move) const {
         const int from = move.from(), to = move.to();
         const auto& keys = pieceKeys[turn][squares[from]];
         const std::uint64_t taken = squares[to] == Empty ? 0 : pieceKeys[!turn][squares[to]][to];
@@ -486,17 +508,14 @@ struct Board {
     }
 
 private:
-    static int rightsLostAt(int square) {
-        switch (square) {
-            case 0: return WhiteLong;
-            case 4: return WhiteShort | WhiteLong;
-            case 7: return WhiteShort;
-            case 56: return BlackLong;
-            case 60: return BlackShort | BlackLong;
-            case 63: return BlackShort;
-            default: return 0;
-        }
-    }
+    static constexpr std::array<std::uint8_t, 64> lostRights = [] {
+        std::array<std::uint8_t, 64> lost{};
+        lost[0] = WhiteLong, lost[4] = WhiteShort | WhiteLong, lost[7] = WhiteShort;
+        lost[56] = BlackLong, lost[60] = BlackShort | BlackLong, lost[63] = BlackShort;
+        return lost;
+    }();
+
+    static int rightsLostAt(int square) { return lostRights[square]; }
 
     void put(Color color, Piece piece, int square) {
         pieces[piece] |= bit(square);
