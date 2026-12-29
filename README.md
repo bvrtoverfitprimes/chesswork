@@ -1,6 +1,6 @@
 # Birbal
 
-Birbal is an open-source UCI chess engine written in C++. The first version played random legal moves. Today, Birbal uses NNUE for evaluation and has provisionally reached its strength target of 3500 Elo.
+Birbal is an open-source UCI chess engine written in C++. A serious amateur effort in computer chess combining custom search algorithms, NNUE-based evaluation, and experimental optimizations in pursuit understanding.
 
 Birbal runs as a standalone engine in any UCI-compatible chess GUI. It also runs in the browser through WebAssembly.
 
