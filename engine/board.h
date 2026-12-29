@@ -240,6 +240,8 @@ struct Move {
     int from() const { return data & 63; }
     int to() const { return data >> 6 & 63; }
     MoveKind kind() const { return MoveKind(std::min(data >> 12, int(Promotion))); }
+    bool passes() const { return data >> 12 == EnPassant; }
+    bool plain() const { return data >> 12 < EnPassant; }
     Piece promotion() const { return Piece((data >> 12) - Promotion + Knight); }
     bool operator==(const Move&) const = default;
 
@@ -265,8 +267,6 @@ struct Board {
     Bitboard pieces[6] = {};
     Bitboard colors[2] = {};
     std::uint64_t key = 0, pawnKey = 0;
-    WideScore placed;
-    int phase = 0;
     Piece squares[64];
     Color turn = White;
     std::uint8_t castling = 0;
@@ -368,8 +368,8 @@ struct Board {
         return colors[by] & ((straightRays[square] & (pieces[Rook] | pieces[Queen])) | (diagonalRays[square] & (pieces[Bishop] | pieces[Queen])));
     }
 
-    Piece captured(Move move) const { return move.kind() == EnPassant ? Pawn : squares[move.to()]; }
-    bool isQuiet(Move move) const { return captured(move) == Empty && move.kind() != Promotion; }
+    Piece captured(Move move) const { return move.passes() ? Pawn : squares[move.to()]; }
+    bool isQuiet(Move move) const { return squares[move.to()] == Empty && move.plain(); }
 
     void play(Move move) {
         const int from = move.from(), to = move.to();
@@ -522,8 +522,6 @@ private:
         colors[color] |= bit(square);
         squares[square] = piece;
         toggleKeys(color, piece, square);
-        placed += placement[color][piece][square];
-        phase += phaseWeight[piece];
     }
 
     void remove(Color color, int square) {
@@ -532,8 +530,6 @@ private:
         colors[color] ^= bit(square);
         squares[square] = Empty;
         toggleKeys(color, piece, square);
-        placed += WideScore{} - placement[color][piece][square];
-        phase -= phaseWeight[piece];
     }
 
     void toggleKeys(Color color, Piece piece, int square) {

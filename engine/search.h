@@ -10,10 +10,9 @@
 #include <mutex>
 #include <new>
 
-int evaluate(const Board& board);
+int evaluate(const Board& board, int ply = 0);
+int unsure(const Board& board, int side);
 bool settled(const Board& board, int score);
-void prepare(std::uint64_t key);
-void preparePawns(const Board& board);
 Bitboard attackedBy(const Board& board, Color color);
 
 constexpr int infinity = 32000;
@@ -31,7 +30,7 @@ constexpr int cutExpected = 1423, cutNoisyFirst = 550, cutHistory = 196, cutCapt
 constexpr int rewardScale = 31, rewardCap = 1301, blameScale = 37, blameCap = 2705;
 constexpr int correctionPace = 24, correctionReach = 150, correctionShare = 45;
 constexpr int aspiration = 22, captureMargin = 302, captureWeight = 12;
-constexpr int singularMargin = 16, usualDoubt = 6 * 256;
+constexpr int singularMargin = 16, nearCut = 60;
 
 inline bool regains(const Board& board, int square, Color side, Bitboard occupied, int victim, int limit) {
     if (limit < 0 || victim <= limit) return limit < 0;
@@ -96,6 +95,42 @@ struct Line {
     }
 };
 
+struct CachedScore {
+    std::uint64_t key = 0;
+    int score = 0;
+    std::int16_t misses[2] = {};
+    Bitboard attacks[2] = {};
+};
+
+enum Bound : std::uint8_t { None, Upper, Lower, Exact };
+
+struct Entry {
+    std::uint64_t key = 0;
+    Move move = noMove;
+    std::int16_t score = 0;
+    std::int8_t depth = 0;
+    Bound bound = None;
+    std::uint8_t age = 0;
+};
+
+struct alignas(64) Bucket { Entry entries[4]; };
+
+struct alignas(4096) Page {
+    static constexpr int scoreLines = 8, buckets = 64 - scoreLines, scores = 2 * scoreLines;
+
+    Bucket list[buckets];
+    CachedScore known[scores];
+
+    Bucket& bucketOf(std::uint64_t key) { return list[(key >> 48) * buckets >> 16]; }
+    const Bucket& bucketOf(std::uint64_t key) const { return list[(key >> 48) * buckets >> 16]; }
+    CachedScore& scoreOf(std::uint64_t key) { return known[(key >> 32 & 0xffff) * scores >> 16]; }
+};
+
+static_assert(sizeof(Page) == 4096);
+
+extern Page* pages;
+extern std::size_t pageMask;
+
 class Search {
 public:
     std::atomic<bool> stopped = false;
@@ -115,22 +150,23 @@ public:
     }
 
     void resize(int megabytes) {
-        std::vector<Bucket>().swap(table);
-        for (std::size_t size = std::bit_floor((std::size_t(megabytes) << 20) / sizeof(Bucket)); table.empty(); size /= 2) {
+        std::vector<Page>().swap(table);
+        for (std::size_t size = std::bit_floor((std::size_t(megabytes) << 20) / sizeof(Page)); table.empty(); size /= 2) {
             try { table.resize(size); }
             catch (const std::bad_alloc&) {}
         }
+        pages = table.data();
+        pageMask = table.size() - 1;
     }
 
     void reset() {
-        std::fill(table.begin(), table.end(), Bucket{});
+        std::fill(table.begin(), table.end(), Page{});
         std::memset(history, 0, sizeof history);
         std::memset(replies, 0, sizeof replies);
         std::fill_n(answers[0][0], 2 * 6 * 64, noMove);
         std::memset(plans, 0, sizeof plans);
         std::memset(captures, 0, sizeof captures);
         std::memset(corrections, 0, sizeof corrections);
-        std::fill_n(doubts[0][0], 2048, usualDoubt);
     }
 
     Move think(const Board& board, const std::vector<std::uint64_t>& gameKeys, const Limits& chosen, int lineCount = 1) {
@@ -169,24 +205,12 @@ public:
     }
 
 private:
-    enum Bound : std::uint8_t { None, Upper, Lower, Exact };
-
-    struct Entry {
-        std::uint64_t key = 0;
-        Move move = noMove;
-        std::int16_t score = 0;
-        std::int8_t depth = 0;
-        Bound bound = None;
-        std::uint8_t age = 0;
-    };
-
-    struct alignas(64) Bucket { Entry entries[4]; };
 
     static constexpr int historyLimit = 16384;
     static constexpr int openCapture = 5'000'000, soundCapture = 1'000'000, lossCapture = -1'000'000;
     static constexpr int correctionBits = 14, correctionSize = 1 << correctionBits, correctionScale = 64;
 
-    std::vector<Bucket> table;
+    std::vector<Page> table;
     std::uint8_t age = 0;
     std::vector<std::uint64_t> keys;
     std::int16_t history[2][4][64][64];
@@ -205,7 +229,7 @@ private:
     Piece moved[maxPly];
     bool calm[maxPly];
     int evals[maxPly], plain[maxPly], tension[maxPly];
-    int doubts[2][2][512], kind[maxPly], highRisk[maxPly], lowRisk[maxPly];
+    int highRisk[maxPly], lowRisk[maxPly];
     int extensions[maxPly] = {};
     bool checked[maxPly + 1] = {};
     int reductions[64][64] = {}, lateLimit[2][64] = {};
@@ -279,7 +303,7 @@ private:
     }
 
     void store(const Board& board, Move move, int score, int depth, Bound bound, int ply) {
-        Bucket& bucket = table[board.key & (table.size() - 1)];
+        Bucket& bucket = table[board.key & (table.size() - 1)].bucketOf(board.key);
         auto worth = [&](const Entry& entry) { return entry.bound == None ? -1000 : entry.depth - 6 * std::uint8_t(age - entry.age); };
         Entry* target = bucket.entries;
         for (Entry& entry : bucket.entries) {
@@ -300,12 +324,13 @@ private:
     }
 
     void fetch(std::uint64_t key) const {
-        __builtin_prefetch(&table[key & (table.size() - 1)]);
-        prepare(key);
+        Page& page = pages[key & pageMask];
+        __builtin_prefetch(&page.bucketOf(key));
+        __builtin_prefetch(&page.scoreOf(key));
     }
 
     Entry lookUp(const Board& board) const {
-        for (const Entry& entry : table[board.key & (table.size() - 1)].entries)
+        for (const Entry& entry : table[board.key & (table.size() - 1)].bucketOf(board.key).entries)
             if (entry.key == board.key) return entry;
         return {};
     }
@@ -349,15 +374,14 @@ private:
 
     template <bool Learning = true>
     int judge(const Board& board, int ply) {
-        int eval = evaluate(board);
+        int eval = evaluate(board, ply);
         const Bitboard contested = (board.colors[White] & attackedBy(board, Black)) | (board.colors[Black] & attackedBy(board, White));
         tension[ply] = int((contested & ~board.pieces[Pawn]) * 0x9E3779B97F4A7C15ULL >> (64 - correctionBits));
         const bool sure = settled(board, eval);
         if (!sure) eval -= eval * std::clamp(board.halfmoves - 20, 0, 80) / 120;
         if constexpr (Learning) {
             plain[ply] = eval;
-            kind[ply] = std::min(std::popcount(contested & ~board.pieces[Pawn]), 7) + 8 * std::min(board.phase / 4, 6) + 64 * std::clamp(eval / 100 + 4, 0, 7);
-            auto risk = [&](int side) { return std::clamp(44 + 20 * doubts[side][board.turn][kind[ply]] / usualDoubt, 48, 112); };
+            auto risk = [&](int side) { return std::clamp(4 + 60 * unsure(board, side) / 64, 24, 220); };
             highRisk[ply] = risk(0);
             lowRisk[ply] = risk(1);
         }
@@ -370,11 +394,6 @@ private:
         const int error = truth - plain[ply];
         const int aim = correctionScale * correctionReach * error / (correctionReach + std::abs(error));
         const int pace = correctionPace * std::min(depth, 16);
-        for (int side : {0, 1}) {
-            int& doubt = doubts[side][board.turn][kind[ply]];
-            const int miss = std::clamp(side ? truth - evals[ply] : evals[ply] - truth, 0, 400);
-            doubt += (256 * miss - doubt) * std::min(depth, 8) / 256;
-        }
         eachCorrection(board, ply, [&](std::int16_t& value) { value += std::int16_t((aim - value) * pace / 1024); });
     }
 
@@ -501,6 +520,11 @@ private:
             }
         }
 
+        if (known && alone && !wide && ply > 0 && entry.bound == Lower && depth >= 3 && entry.depth + 2 >= depth && std::abs(beta) < mateRange && board.halfmoves + depth < 100) {
+            const int past = fromTable(entry.score, ply);
+            if (past < mateRange && past >= beta + nearCut * (depth - entry.depth)) return (past + beta) / 2;
+        }
+
         const int eval = inCheck ? -infinity : judge(board, ply);
         evals[ply] = !inCheck ? eval : ply >= 2 ? evals[ply - 2] : infinity;
         const int view = alone && !inCheck ? recall(entry, eval, ply) : eval;
@@ -553,7 +577,7 @@ private:
         Move topMove = noMove;
         MoveList tried, taken;
 
-        bool lonely = false;
+        bool lonely = false, weary = false;
         if (ply > 0 && alone && ready && depth >= 7 && entry.bound != Upper && entry.depth >= depth - 3
             && std::abs(fromTable(entry.score, ply)) < mateRange && extensions[ply] <= rootDepth) {
             const int bar = fromTable(entry.score, ply) - singularMargin * depth / 16;
@@ -561,6 +585,7 @@ private:
             lonely = search(board, bar - 1, bar, std::min<int>(depth, entry.depth) / 2, ply, cutNode) < bar;
             skipped[ply] = noMove;
             if (stopped) return 0;
+            weary = !lonely && fromTable(entry.score, ply) >= beta;
         }
 
         const Board::Checks checks = board.checks();
@@ -603,7 +628,6 @@ private:
             Board next = board;
             next.play(move);
             const Piece piece = board.squares[move.from()];
-            if (next.pawnKey != board.pawnKey) preparePawns(next);
             __builtin_prefetch(&corrections[next.turn][0][next.pawnKey % correctionSize]);
             calm[ply] = quiet;
             trust[ply] = quiet && depth >= 3 ? quietScore(board, move, ply) : 0;
@@ -611,7 +635,7 @@ private:
             const bool safeCheck = check && extensions[ply] <= rootDepth / 2 && earns(board, move, 0);
             const bool extend = safeCheck || (lonely && move == first);
             extensions[ply + 1] = extensions[ply] + extend;
-            const int full = depth - 1 + extend;
+            const int full = depth - 1 + extend - (weary && move == first && !extend);
 
             const bool promising = !quiet && !cutNode && scores[i] > 0 && !inCheck && earns(board, move, 1);
             int score = 0;
@@ -714,7 +738,6 @@ private:
 
             Board next = board;
             next.play(move);
-            if (next.pawnKey != board.pawnKey) preparePawns(next);
             __builtin_prefetch(&corrections[next.turn][0][next.pawnKey % correctionSize]);
             path[ply] = move;
             calm[ply] = false;
