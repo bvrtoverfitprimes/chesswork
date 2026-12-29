@@ -12,10 +12,7 @@ Ratings are my own estimates.
 
 ## Using Birbal
 
-Download the latest binary from the [releases page](https://github.com/bvrtoverfitprimes/chesswork/releases) and load it as a UCI engine in your preferred chess GUI.
-
-- `avx2`: for x86-64 processors supporting AVX2.
-- `x86-64`: for older or otherwise incompatible x86-64 processors.
+[Build Birbal from source](#building) and load it as a UCI engine in your preferred chess GUI.
 
 All neural networks are embedded in the executable, so there are no separate weight files to install.
 
@@ -106,18 +103,18 @@ I also tried training on data from stronger engines. Surprisingly, a small model
 
 Increasing network width gave another modest improvement. A particularly long training run on the mini PC involved around 3.5 billion position presentations, counting repeated samples rather than distinct positions. The first attempt had to be restarted because of a data-handling bug. Despite some concerns about overfitting, the subsequent network gained around 40 Elo in testing.
 
-The move to full NNUE for the main evaluation paid off. The first quick tests of 04.00 put Birbal above the 3500 Elo target. Now comes the rather less exciting part: confirming those numbers and trying to make the engine better still.
+The move to full NNUE for the main evaluation paid off. I put 04.00 at around 3400 Elo for now, which is deliberately on the low side until the longer tests are done. Now comes the rather less exciting part: confirming that number and trying to make the engine better still.
 
 </details>
 
 <details>
 <summary>Version history</summary>
 
-Versions use the format `MM.mm`, with the first two digits identifying major releases and the last two minor updates. Ratings, where available, are approximate internal estimates.
+Versions use the format `MM.mm`, with the first two digits identifying major versions and the last two minor updates. Ratings, where available, are approximate internal estimates.
 
 | Version | Est. Elo | Changes |
 | --- | ---: | --- |
-| 04.00 | 3540 | Full NNUE for positions with more than seven pieces; uncertainty outputs; improved transposition table usage |
+| 04.00 | 3400 | Full NNUE for positions with more than seven pieces; uncertainty outputs; improved transposition table usage |
 | 03.00 | 3300 | Self-trained small neural evaluator alongside HCE; simpler, faster search; training code included |
 | 02.08 | — | Improved use of stored positions and move history; protocol and en passant fixes; modest speed improvements |
 | 02.07 | — | Expanded, self-play-trained evaluation with king-dependent piece placement and improved pawn and closed-position evaluation; faster execution |

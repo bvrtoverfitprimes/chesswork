@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380" role="img" aria-labelledby="name about">
   <title id="name">Elo Progression</title>
-  <desc id="about">01.00 about 2390, 01.01 about 2740, 02.00 about 3050, 02.01 about 3160, 02.03 about 3180, 02.04 about 3190, 02.05 about 3200, 02.06 about 3240, 03.00 about 3300, 04.00 about 3540</desc>
+  <desc id="about">01.00 about 2390, 01.01 about 2740, 02.00 about 3050, 02.01 about 3160, 02.03 about 3180, 02.04 about 3190, 02.05 about 3200, 02.06 about 3240, 03.00 about 3300, 04.00 about 3400</desc>
   <style>
     text { font-family: system-ui, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #666666; }
     .surface { fill: #ffffff; }
@@ -42,7 +42,7 @@
   <text x="644.0" y="362" text-anchor="middle">02.08</text>
   <text x="700.0" y="362" text-anchor="middle">03.00</text>
   <text x="756.0" y="362" text-anchor="middle">04.00</text>
-  <polyline class="line" points="84.0,297.4 140.0,229.9 196.0,170.1 252.0,148.9 364.0,145.0 420.0,143.1 476.0,141.1 532.0,133.4 700.0,121.9 756.0,75.6"/>
+  <polyline class="line" points="84.0,297.4 140.0,229.9 196.0,170.1 252.0,148.9 364.0,145.0 420.0,143.1 476.0,141.1 532.0,133.4 700.0,121.9 756.0,102.6"/>
   <circle class="dot" cx="84.0" cy="297.4" r="5"/>
   <text class="value" x="96.0" y="315.4" text-anchor="start">2,390</text>
   <circle class="dot" cx="140.0" cy="229.9" r="5"/>
@@ -55,6 +55,6 @@
   <circle class="dot" cx="532.0" cy="133.4" r="5"/>
   <circle class="dot" cx="700.0" cy="121.9" r="5"/>
   <text class="value" x="712.0" y="139.9" text-anchor="start">3,300</text>
-  <circle class="dot" cx="756.0" cy="75.6" r="5"/>
-  <text class="value" x="756.0" y="61.6" text-anchor="middle">3,540</text>
+  <circle class="dot" cx="756.0" cy="102.6" r="5"/>
+  <text class="value" x="756.0" y="88.6" text-anchor="middle">3,400</text>
 </svg>
