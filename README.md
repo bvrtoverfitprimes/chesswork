@@ -6,13 +6,7 @@ Birbal runs as a standalone engine in any UCI-compatible chess GUI. It also runs
 
 **Version: 04.00** · [Development history](#development) · [Build from source](#building)
 
-## Playing strength
-
-The latest version, 04.00, is estimated at around 3540 Elo from preliminary fast-game testing. Longer matches are still needed to establish how well that estimate holds up at other time controls.
-
 ![Estimated Elo progression of Birbal](assets/elo.svg)
-
-The ratings throughout this README are development estimates, not independently established CCRL or CEGT ratings. The target for this version was 3500 Elo; reaching it in internal testing is a milestone, not the end of testing.
 
 ## Using Birbal
 
