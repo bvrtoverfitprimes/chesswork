@@ -1,127 +1,145 @@
 # Birbal
 
-A serious amateur attempt at a chess engine, written in C++. Birbal started out playing random legal moves and now it searches millions of positions and judges them with a neural network trained for it. You can play it in the browser or use it in any chess program that supports UCI engines.
+Birbal is an open-source UCI chess engine written in C++. The first version played random legal moves. Today, Birbal uses NNUE for evaluation and has provisionally reached its strength target of 3500 Elo.
 
-**Version:** 04.00 · **Language:** C++ · **Estimated Elo:** ~3540
+Birbal runs as a standalone engine in any UCI-compatible chess GUI. It also runs in the browser through WebAssembly.
 
-## Play
+[Download Birbal](https://github.com/bvrtoverfitprimes/chesswork/releases) · [Development history](#development) · [Build from source](#building)
 
-- **In the browser:** download the project and open `web/play.html`
-- **In a chess program:** download Birbal from the [releases page](https://github.com/bvrtoverfitprimes/chesswork/releases) and add it as a UCI engine. Take the `avx2` file unless your processor is older than about 2013, then take `x86-64`
+## Playing strength
 
-Birbal is a single file. The networks are built in, so there is nothing else to set up.
+The latest version, 04.00, is estimated at around 3540 Elo from preliminary fast-game testing. Longer matches are still needed to establish how well that estimate holds up at other time controls.
 
-## Strength
+![Estimated Elo progression of Birbal](assets/elo.svg)
 
-![Birbal's estimated Elo by version, from about 2390 in 01.00 to about 3540 in 04.00](assets/elo.svg)
+The ratings throughout this README are development estimates, not independently established CCRL or CEGT ratings. The target for this version was 3500 Elo; reaching it in internal testing is a milestone, not the end of testing.
 
-## How it works
+## Using Birbal
 
-<details>
-<summary><b>Architecture</b></summary>
+Download the latest binary from the [releases page](https://github.com/bvrtoverfitprimes/chesswork/releases) and load it as a UCI engine in your preferred chess GUI.
 
-- **Board:** legal moves only, checked against known move counts
-- **Search:** alpha-beta with pruning, move ordering and a memory of seen positions
-- **Evaluation:** one large neural network judges every position with more than seven pieces left
-- **Neural network:** 768 wide for each side, with different weights depending on where the king stands and how many pieces are left. It gives three numbers instead of one: the score, how far too high that score might be, and how far too low. The last two are called doubt, and the more doubt there is, the more careful the search is before it skips anything
-- **Endgames:** a separate small network and written endgame rules take over when seven or fewer pieces are left
-- **Training:** the large network learned from Birbal's own games and from open databases of positions scored by stronger engines; the `training` folder still has the code for the small network of 03.00
-- **Browser play:** the same C++ engine compiled to WebAssembly
+- `avx2`: for x86-64 processors supporting AVX2.
+- `x86-64`: for older or otherwise incompatible x86-64 processors.
 
-</details>
+All neural networks are embedded in the executable, so there are no separate weight files to install.
+
+To play in the browser, download the repository and open [web/play.html](web/play.html). The web version uses the same C++ engine compiled to WebAssembly.
+
+Birbal currently searches on one thread. The available UCI options are:
+
+| Option | Default | Range | Description |
+| --- | ---: | --- | --- |
+| Hash | 32 | 1–16384 | Transposition table size in MB |
+| Threads | 1 | 1 | Number of search threads |
+| Move Overhead | 30 | 0–5000 | Time reserved per move in milliseconds |
+
+The engine also accepts the non-standard commands `eval`, `perft <depth>` and `bench`.
+
+## Engine design
+
+Birbal uses an alpha-beta search with move ordering, pruning, extensions and a transposition table. Its legal move generator is tested against known perft counts.
+
+Evaluation in 04.00 is split into two parts:
+
+- With more than seven pieces on the board, a large NNUE evaluates the position. It has a width of 768 for each side, king-dependent weights and bucketing by piece count.
+- With seven or fewer pieces, a dedicated endgame network works alongside the hand-crafted evaluation and endgame rules developed earlier in the project.
+
+The larger network has three outputs: a position score and two estimates of how much that score could be too high or too low. I call the latter two *doubt*. Rather than relying on the evaluation equally at every node, Birbal uses these estimates to be more conservative about pruning positions where the network is less certain. Whether the added complexity is worthwhile remains an ongoing area of testing.
+
+The main network is trained on a mixture of self-generated data and open datasets containing positions evaluated by stronger engines. The self-generated data includes both positions reached in actual games and positions encountered during search. The distinction turned out to be quite important during training.
 
 ## Building
 
-You need a compiler with `#embed` support, such as GCC 15 or newer.
+Building from source requires a compiler with support for `#embed`, such as GCC 15 or later, and Make.
 
-```
-git clone https://github.com/bvrtoverfitprimes/chesswork
+```sh
+git clone https://github.com/bvrtoverfitprimes/chesswork.git
 cd chesswork
 make
 ```
 
-| Command | What it does |
+To target a particular processor or build the web version:
+
+| Command | Purpose |
 | --- | --- |
-| `make` | builds Birbal for your own processor |
-| `make ARCH=avx2` | builds it for any processor with AVX2 |
-| `make ARCH=x86-64` | builds it for any 64-bit PC |
-| `make test` | checks the move generator against known move counts |
-| `make web` | builds the browser version, needs Emscripten |
+| `make` | Build for the local processor |
+| `make ARCH=avx2` | Build for x86-64 with AVX2 |
+| `make ARCH=x86-64` | Build for baseline x86-64 |
+| `make test` | Run move generation tests |
+| `make web` | Build the WebAssembly version (requires Emscripten) |
 
-On Windows with MinGW the command is `mingw32-make`. To check a build, run `birbal bench`. For 04.00 it should count 826418 nodes.
+On Windows using MinGW, substitute `mingw32-make` for `make`.
 
-## Settings
+For a quick sanity check, run the engine with the `bench` argument:
 
-| Option | Default | Range | Meaning |
-| --- | --- | --- | --- |
-| Hash | 32 | 1 to 16384 | memory for seen positions, in MB |
-| Threads | 1 | 1 | Birbal uses one processor core |
-| Move Overhead | 30 | 0 to 5000 | time kept in reserve for each move, in milliseconds |
+```sh
+./birbal bench
+```
 
-Besides the UCI commands, Birbal also knows `eval`, `perft <depth>` and `bench`.
+The expected node count for 04.00 is `826418`. On Windows, use `birbal.exe bench` instead. Perft tests and the benchmark check engine behavior; playing strength is assessed separately through engine matches.
 
-## Files
+The repository contains the following directories:
 
-| Folder | What is in it |
+| Directory | Contents |
 | --- | --- |
-| `src` | the engine |
-| `networks` | the trained networks |
-| `web` | the page to play in the browser |
-| `training` | the code that trained the small network of 03.00 |
-| `tests` | the move generator test |
+| [src/](src/) | Engine source |
+| [networks/](networks/) | Neural network weights |
+| [web/](web/) | Browser interface and WebAssembly build |
+| [training/](training/) | Training code for the smaller 03.00 network |
+| [tests/](tests/) | Move generation tests |
+| [assets/](assets/) | README assets |
 
-## Versioning
+## Development
 
-Versions are written `MM.mm`: the first two digits are major updates, the last two are minor fixes.
+Most of Birbal's early development was spent on hand-crafted evaluation (HCE). I wanted to understand how classical engines became so strong before trying a neural network. Getting the endgames right was a particularly interesting problem, but after adding a dedicated endgame network, the bigger limitation turned out to be the middlegame. Tuning the evaluation through self-play and evolutionary methods helped, although the gains became increasingly small.
+
+I initially avoided replacing the entire evaluation with NNUE. In 03.00, a small network trained on Birbal's own evaluations took over some of the finer details while the larger hand-crafted features remained. That made the engine both faster and stronger. I also began experimenting with uncertainty-aware evaluation and search; the early doubt experiments showed a gain of around 15 Elo, although that was close to the noise in the results.
+
+By the time 03.00 was playing at roughly 3300 Elo, the small network was running out of capacity. Doubling its training data improved its measured accuracy by only around 2%. Increasing its width yielded a promising early gain of around 50 Elo, at the expense of speed, so I decided to try a substantially larger network instead.
 
 <details>
-<summary><b>Version history</b></summary>
+<summary>Training 04.00</summary>
 
-- **04.00** (~3540 elo)**:** skipped a few steps and took a gamble; one large neural network replaces the written evaluation whenever more than seven pieces are left; it learned from Birbal's own games and from open databases of positions scored by stronger engines, and tells the search when it is unsure; better use of memory
-- **03.00** (~3300 elo)**:** a small neural network, trained only on Birbal's own judgement of positions, now works alongside the written evaluation and replaces many of its finer rules; simpler search; training code included; much faster
-- **02.08:** trusts what it remembers about a position more and learns from more of its moves; slightly faster; fixes garbled replies, ignored commands and impossible en passant squares
-- **02.07:** a much larger evaluation, trained on Birbal's own games, that places pieces by where both kings stand and knows more about pawns and closed positions; runs faster than before
-- **02.06** (~3240 elo)**:** searches about a quarter faster; remembers replies that worked, looks deeper when one move clearly stands out, and has its search retuned for short and long thinking together
-- **02.05** (~3200 elo)**:** a small neural network, trained on endgames, takes over when seven or fewer pieces are left; wins and holds far more of them, such as bishop and knight against a lone king
-- **02.04** (~3190 elo)**:** learns where its own judgement is unreliable and searches those positions with more care; fixes mistakes in how it handled captures and checks; slightly faster
-- **02.03** (~3180 elo)**:** judges attacks on the king better, especially checks and several attackers at once; searches about a quarter faster
-- **02.02:** simplified engine by removing two rules that did not help; adds memory and time reserve settings; Birbal now paces its own thinking on the play page
-- **02.01** (~3160 elo)**:** king safety, endgame judgement and parts of the search redesigned; fixes for draws, clocks and lone-minor endings; not tuned yet
-- **02.00** (~3050 elo)**:** evaluation rebuilt and tuned on Birbal's own games; sharper, faster search; misses fewer mates and draws
-- **01.01** (~2740 elo)**:** play page shows Birbal's top three lines and search depth, and can undo moves; search rules reworked
-- **01.00** (~2390 elo)**:** first real engine in C++, with its own search and evaluation, playable in the browser
-- **00.00:** playable board, with Birbal choosing random legal moves
+The plan was originally to train the network exclusively on Birbal's own games and evaluations. The problem was not building the network so much as generating enough data for it. What started as one PC eventually became a small collection of machines: a desktop, a laptop, a Chromebook (yes, really), and a headless mini PC. The mini PC ended up producing around half of the games.
+
+Shorter search times during self-play allowed me to roughly double the rate of game generation without a noticeable loss in the resulting network's quality. Initializing a larger network from the smaller one rather than starting over also improved measured accuracy by about 2%.
+
+The first full NNUE version lost badly to the best hybrid version, an unreleased follow-up to 03.00. It had learned from positions in actual games but not enough of the unusual positions that the engine sees while searching. Once those were added to the training data, it began to catch up. At around 100 million positions, it was finally ahead of that hybrid by about 43 Elo in internal match testing.
+
+I also tried training on data from stronger engines. Surprisingly, a small model trained exclusively on external data played worse than one trained exclusively on Birbal's own data. A roughly equal mixture worked better in the experiments.
+
+Increasing network width gave another modest improvement. A particularly long training run on the mini PC involved around 3.5 billion position presentations, counting repeated samples rather than distinct positions. The first attempt had to be restarted because of a data-handling bug. Despite some concerns about overfitting, the subsequent network gained around 40 Elo in testing.
+
+The move to full NNUE for the main evaluation paid off. The first quick tests of 04.00 put Birbal above the 3500 Elo target. Now comes the rather less exciting part: confirming those numbers and trying to make the engine better still.
 
 </details>
 
-## Author Thinking (for whatever it matters and whoever that cares)
-
 <details>
-<summary><b>lots of yap</b></summary>
+<summary>Version history</summary>
 
-- Latest update: The gamble paid off. Birbal is full NNUE now and a quick test puts it a bit over 3500, which was the whole goal. Those were fast games though, so I'm waiting on the long ones before I fully believe it.
+Versions use the format `MM.mm`, with the first two digits identifying major releases and the last two minor updates. Ratings, where available, are approximate internal estimates.
 
-
-- I started this project out of pure leisure during a short break from everything going on. I'm (at the moment) by no means knowledgeable about how to make a chess engine, but I am an enthusiast at coding, so I'll try to get this engine as far as I can with my highschool skillset. Though nobody will probably read this, for what it's worth I'll try to document everything in here as best as possible and write my thinking as it comes along.
-- I think to start, the best is to make this engine HCE (hand-crafted evaluation). From what I found online, HCE got really far before neural networks took over. However, I don't think I should stay on HCE for too long, because eventually we will outgrow it.
-- HCE works well, however it looks like endgames are a particular struggle. I don't want to use a tablebase, but maybe a network trained on that works? UPDATE: The endgame network works well for now, maybe I will train it more or make it better somehow later on.
-- We are hard plateauing. Turns out making an HCE engine better by hand is super challenging (as expected to be honest). But maybe an evolutionary approach holds up better? UPDATE: Evolution does do better, but not by much. Finetuning is really what it is okay at, for larger gains something else is needed.
-- Located the problem, it's not endgames (thankfully) but middlegames (unfortunately). And it seems like speed is a serious problem too. Dissecting how the best classic engines got so good is proving hard, they really are a work of art.
-- Okay, looks like maybe it is time to go towards an NNUE version of this engine. However, I'm not fully convinced we need it to take over the whole engine. Maybe keep the biggest features as the key players in the eval, then a very small network replaces the fine tuning that all the other features do. Maybe that is also faster. UPDATE: It worked. It's faster and stronger too, big W.
-- An unusual idea came to me, what if the network also knows when it is unsure? If it thinks its own score might be wrong, the search should be more careful there. We can call it doubt for now. UPDATE: It helps, but only a little (around 15 elo, and even that is barely outside the noise).
-- Plateauing again. Trying to aim around 3500 and a quick test put 03.00 somewhere around 3300. The tiny network is getting full, because doubling the training data only made it about 2% more accurate. Making it wider does help (around +50 Elo so far, though I stopped that match early), but it is also slower. Feels like we are squeezing the last drops out of this design.
-- Okay, let's take the gamble and go full NNUE. No more hand-crafted evaluation, one big network that learns only from Birbal's own games and Birbal's own scores. It would probably be quicker to learn from a stronger engine's scores, but then it wouldn't really be Birbal anymore. If it takes longer, so be it. The old version stays packed away in case this flops.
-- WOW NNUE IS HARD. Turns out the network's size isn't the hard part, the data is. Engines that did this with only their own games needed billions of positions. Also learned that free Google Colab bans chess training by name, so there goes that plan lol.
-- So we need more computers. At the moment I was only using my PC so I got my laptop on this, then a Chromebook (yes, really), and then I found a mini PC lying around from a separate project. Getting them all connected was its own little adventure, and the mini PC runs with no screen because I ran out of monitors. UPDATE: The mini PC is a beast, it makes about half of all our games by itself.
-- Some good news from testing: Birbal can think half as long per move and the network learns just as well, so we get about double the games for free. And growing a big network out of our small one, instead of starting from zero, made it about 2% better.
-- So, right now the three helper computers are being set up to play Birbal against itself day and night, while this PC works on the new network and the engine around it. First real check is at 100 million positions. Let's see if the gamble pays off.
-- Well, the first full network lost pretty badly to the old version. Turns out it was only learning from positions in real games, but the search spends most of its time in weird positions that never actually get played. Adding those in helped a lot, and by the middle of the night it had caught up.
-- At around 100 million positions it finally beat the old version on a real clock (around +43 Elo). So the old one can stay packed away. Funny thing is, a small test network trained on only external data was way worse than one trained on only our own. About half and half works best though it seems.
-- Made the network wider too. It's slower, but it plays better by just enough to be worth it.
-- Did one really long training on the mini PC, about 3.5 billion positions if you count the repeats. The first try had a bug where it was mostly training on leftovers, so that had to be restarted. I was also worried about it just memorizing everything. It did a little, but it still came out around 40 Elo stronger.
+| Version | Est. Elo | Changes |
+| --- | ---: | --- |
+| 04.00 | 3540 | Full NNUE for positions with more than seven pieces; uncertainty outputs; improved transposition table usage |
+| 03.00 | 3300 | Self-trained small neural evaluator alongside HCE; simpler, faster search; training code included |
+| 02.08 | — | Improved use of stored positions and move history; protocol and en passant fixes; modest speed improvements |
+| 02.07 | — | Expanded, self-play-trained evaluation with king-dependent piece placement and improved pawn and closed-position evaluation; faster execution |
+| 02.06 | 3240 | Roughly 25% faster search; improved reply history, extensions for standout moves and tuning across time controls |
+| 02.05 | 3200 | Dedicated neural evaluation for endgames with seven or fewer pieces, including improved bishop-and-knight mate play |
+| 02.04 | 3190 | Early uncertainty-aware search; capture and check handling fixes; speed improvements |
+| 02.03 | 3180 | Revised king safety, including checks and multiple attackers; roughly 25% faster search |
+| 02.02 | — | Removed ineffective search rules; hash and move overhead settings; browser time management |
+| 02.01 | 3160 | Reworked king safety, endgame evaluation and search; draw, clock and lone-minor endgame fixes; initially untuned |
+| 02.00 | 3050 | Rebuilt and self-play-tuned evaluation; faster search; improved mate and draw handling |
+| 01.01 | 2740 | Revised search; browser display of three candidate lines and depth; move undo |
+| 01.00 | 2390 | First C++ engine with search and evaluation, playable in the browser |
+| 00.00 | — | Playable chessboard with random legal moves |
 
 </details>
+
+I started Birbal over a short break in high school, without much prior experience in chess engine development. I just wanted to see how strong an engine I could build.
 
 ## License
 
-[GPL-3.0](LICENSE)
+Birbal is distributed under the [GNU General Public License v3.0](LICENSE).
