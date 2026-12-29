@@ -1,6 +1,6 @@
 # Birbal
 
-A serious amateur attempt at a chess engine, written in C++. Birbal started out playing random legal moves. Now it searches millions of positions and judges them with a neural network trained for it. You can play it in the browser or use it in any chess program that supports UCI engines.
+A serious amateur attempt at a chess engine, written in C++. Birbal started out playing random legal moves and now it searches millions of positions and judges them with a neural network trained for it. You can play it in the browser or use it in any chess program that supports UCI engines.
 
 **Version:** 04.00 · **Language:** C++ · **Estimated Elo:** ~3540
 
