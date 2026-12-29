@@ -82,7 +82,7 @@ The repository contains the following directories:
 | [tests/](tests/) | Move generation tests |
 | [assets/](assets/) | README assets |
 
-## Development
+## Development (author's note)
 
 Most of Birbal's early development was spent on hand-crafted evaluation (HCE). I wanted to understand how classical engines became so strong before trying a neural network. Getting the endgames right was a particularly interesting problem, but after adding a dedicated endgame network, the bigger limitation turned out to be the middlegame. Tuning the evaluation through self-play and evolutionary methods helped, although the gains became increasingly small.
 
