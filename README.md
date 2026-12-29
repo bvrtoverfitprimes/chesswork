@@ -1,17 +1,29 @@
 # Birbal
 
-A serious amateur attempt at a chess engine.
+A serious amateur attempt at a chess engine, written in C++. Birbal started out playing random legal moves. Now it searches millions of positions and judges them with a neural network trained for it. You can play it in the browser or use it in any chess program that supports UCI engines.
 
-**Version:** 04.00 · **Language:** C++
+**Version:** 04.00 · **Language:** C++ · **Estimated Elo:** ~3540
 
-Open `play.html` in a browser to play.
+## Play
+
+- **In the browser:** download the project and open `play.html`
+- **In a chess program:** run `make birbal.exe` in the `engine` folder, then add `birbal.exe` as a UCI engine
+
+## Strength
+
+![Birbal's estimated Elo by version, from about 2390 in 01.00 to about 3540 in 04.00](elo.svg)
+
+These are estimates, meant to show the trend. The number for 04.00 comes from 487 fast games against five other engines, and longer games are still running. Versions 02.02, 02.07 and 02.08 have no number, so the line skips them.
+
+## How it works
 
 <details>
 <summary><b>Architecture</b></summary>
 
 - **Board:** legal moves only, checked against known move counts
 - **Search:** alpha-beta with pruning, move ordering and a memory of seen positions
-- **Evaluation:** one large neural network judges the whole position and also says how unsure it is, so the search can take more care there
+- **Evaluation:** one large neural network judges every position with more than seven pieces left
+- **Neural network:** 768 wide for each side, with different weights depending on where the king stands and how many pieces are left. It gives three numbers instead of one: the score, how far too high that score might be, and how far too low. The last two are called doubt, and the more doubt there is, the more careful the search is before it skips anything
 - **Endgames:** a separate small network and written endgame rules take over when seven or fewer pieces are left
 - **Training:** the large network learned from Birbal's own games and from open databases of positions scored by stronger engines; the `training` folder still has the code for the small network of 03.00
 - **Browser play:** the same C++ engine compiled to WebAssembly
@@ -25,8 +37,8 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 <details>
 <summary><b>Version history</b></summary>
 
-- **04.00:** skipped a few steps and took a gamble; one large neural network replaces the written evaluation whenever more than seven pieces are left; it learned from Birbal's own games and from open databases of positions scored by stronger engines, and tells the search when it is unsure; better use of memory
-- **03.00:** a small neural network, trained only on Birbal's own judgement of positions, now works alongside the written evaluation and replaces many of its finer rules; simpler search; training code included; much faster
+- **04.00** (~3540 elo)**:** skipped a few steps and took a gamble; one large neural network replaces the written evaluation whenever more than seven pieces are left; it learned from Birbal's own games and from open databases of positions scored by stronger engines, and tells the search when it is unsure; better use of memory
+- **03.00** (~3300 elo)**:** a small neural network, trained only on Birbal's own judgement of positions, now works alongside the written evaluation and replaces many of its finer rules; simpler search; training code included; much faster
 - **02.08:** trusts what it remembers about a position more and learns from more of its moves; slightly faster; fixes garbled replies, ignored commands and impossible en passant squares
 - **02.07:** a much larger evaluation, trained on Birbal's own games, that places pieces by where both kings stand and knows more about pawns and closed positions; runs faster than before
 - **02.06** (~3240 elo)**:** searches about a quarter faster; remembers replies that worked, looks deeper when one move clearly stands out, and has its search retuned for short and long thinking together
@@ -37,7 +49,7 @@ Versions are written `MM.mm`: the first two digits are major updates, the last t
 - **02.01** (~3160 elo)**:** king safety, endgame judgement and parts of the search redesigned; fixes for draws, clocks and lone-minor endings; not tuned yet
 - **02.00** (~3050 elo)**:** evaluation rebuilt and tuned on Birbal's own games; sharper, faster search; misses fewer mates and draws
 - **01.01** (~2740 elo)**:** play page shows Birbal's top three lines and search depth, and can undo moves; search rules reworked
-- **01.00:** (~2390 elo)**:** first real engine in C++, with its own search and evaluation, playable in the browser
+- **01.00** (~2390 elo)**:** first real engine in C++, with its own search and evaluation, playable in the browser
 - **00.00:** playable board, with Birbal choosing random legal moves
 
 </details>
