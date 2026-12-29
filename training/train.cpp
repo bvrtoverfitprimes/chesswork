@@ -1,5 +1,5 @@
 #define TRAINING
-#include "../engine/engine.cpp"
+#include "../src/engine.h"
 
 #include <algorithm>
 #include <array>

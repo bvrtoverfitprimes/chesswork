@@ -6,12 +6,14 @@ A serious amateur attempt at a chess engine, written in C++. Birbal started out 
 
 ## Play
 
-- **In the browser:** download the project and open `play.html`
-- **In a chess program:** run `make birbal.exe` in the `engine` folder, then add `birbal.exe` as a UCI engine
+- **In the browser:** download the project and open `web/play.html`
+- **In a chess program:** download Birbal from the [releases page](https://github.com/bvrtoverfitprimes/chesswork/releases) and add it as a UCI engine. Take the `avx2` file unless your processor is older than about 2013, then take `x86-64`
+
+Birbal is a single file. The networks are built in, so there is nothing else to set up.
 
 ## Strength
 
-![Birbal's estimated Elo by version, from about 2390 in 01.00 to about 3540 in 04.00](elo.svg)
+![Birbal's estimated Elo by version, from about 2390 in 01.00 to about 3540 in 04.00](assets/elo.svg)
 
 ## How it works
 
@@ -27,6 +29,46 @@ A serious amateur attempt at a chess engine, written in C++. Birbal started out 
 - **Browser play:** the same C++ engine compiled to WebAssembly
 
 </details>
+
+## Building
+
+You need a compiler with `#embed` support, such as GCC 15 or newer.
+
+```
+git clone https://github.com/bvrtoverfitprimes/chesswork
+cd chesswork
+make
+```
+
+| Command | What it does |
+| --- | --- |
+| `make` | builds Birbal for your own processor |
+| `make ARCH=avx2` | builds it for any processor with AVX2 |
+| `make ARCH=x86-64` | builds it for any 64-bit PC |
+| `make test` | checks the move generator against known move counts |
+| `make web` | builds the browser version, needs Emscripten |
+
+On Windows with MinGW the command is `mingw32-make`. To check a build, run `birbal bench`. For 04.00 it should count 826418 nodes.
+
+## Settings
+
+| Option | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| Hash | 32 | 1 to 16384 | memory for seen positions, in MB |
+| Threads | 1 | 1 | Birbal uses one processor core |
+| Move Overhead | 30 | 0 to 5000 | time kept in reserve for each move, in milliseconds |
+
+Besides the UCI commands, Birbal also knows `eval`, `perft <depth>` and `bench`.
+
+## Files
+
+| Folder | What is in it |
+| --- | --- |
+| `src` | the engine |
+| `networks` | the trained networks |
+| `web` | the page to play in the browser |
+| `training` | the code that trained the small network of 03.00 |
+| `tests` | the move generator test |
 
 ## Versioning
 

@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ENGINE = Path(__file__).parent.parent / "engine" / "birbal.exe"
+ENGINE = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent.parent / "birbal.exe").resolve()
 
 CASES = [
     ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 6, 119060324),

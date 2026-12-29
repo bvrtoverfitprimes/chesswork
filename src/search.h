@@ -204,6 +204,8 @@ public:
         return lineCount > 1 && !lines.empty() ? lines[0].moves[0] : best;
     }
 
+    std::uint64_t searched() const { return nodes; }
+
 private:
 
     static constexpr int historyLimit = 16384;
