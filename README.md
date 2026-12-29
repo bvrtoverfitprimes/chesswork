@@ -13,8 +13,6 @@ A serious amateur attempt at a chess engine, written in C++. Birbal started out 
 
 ![Birbal's estimated Elo by version, from about 2390 in 01.00 to about 3540 in 04.00](elo.svg)
 
-These are estimates, meant to show the trend. The number for 04.00 comes from 487 fast games against five other engines, and longer games are still running. Versions 02.02, 02.07 and 02.08 have no number, so the line skips them.
-
 ## How it works
 
 <details>
