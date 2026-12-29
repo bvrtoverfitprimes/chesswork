@@ -8,7 +8,7 @@ Birbal runs as a standalone engine in any UCI-compatible chess GUI. It also runs
 
 ![Estimated Elo progression of Birbal](assets/elo.svg)
 
-Ratings are my own estimates.
+Ratings are from local measurement and estimation.
 
 ## Using Birbal
 
