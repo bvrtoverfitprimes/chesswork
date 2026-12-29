@@ -4,7 +4,7 @@ Birbal is an open-source UCI chess engine written in C++. A serious amateur effo
 
 Birbal runs as a standalone engine in any UCI-compatible chess GUI. It also runs in the browser through WebAssembly.
 
-Version: **04.00** · [Development history](#development) · [Build from source](#building)
+**Version: 04.00** · [Development history](#development) · [Build from source](#building)
 
 ## Playing strength
 
