@@ -37,7 +37,7 @@ Evaluation in 04.00 is split into two parts:
 - With more than seven pieces on the board, a large NNUE evaluates the position. It has a width of 768 for each side, king-dependent weights and bucketing by piece count.
 - With seven or fewer pieces, a dedicated endgame network works alongside the hand-crafted evaluation and endgame rules developed earlier in the project.
 
-The larger network has three outputs: a position score and two estimates of how much that score could be too high or too low. I call the latter two *doubt*. Rather than relying on the evaluation equally at every node, Birbal uses these estimates to be more conservative about pruning positions where the network is less certain. Whether the added complexity is worthwhile remains an ongoing area of testing.
+The larger network has three outputs: a position score and two estimates of how much that score could be too high or too low. The latter two is called *doubt*. Rather than relying on the evaluation equally at every node, Birbal uses these estimates to be more conservative about pruning positions where the network is less certain. Whether the added complexity is worthwhile remains an ongoing area of testing.
 
 The main network is trained on a mixture of self-generated data and open datasets containing positions evaluated by stronger engines. The self-generated data includes both positions reached in actual games and positions encountered during search. The distinction turned out to be quite important during training.
 
