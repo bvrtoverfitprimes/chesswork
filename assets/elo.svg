@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380" role="img" aria-labelledby="name about">
-  <title id="name">Birbal's estimated Elo by version</title>
+  <title id="name">Elo Progression</title>
   <desc id="about">01.00 about 2390, 01.01 about 2740, 02.00 about 3050, 02.01 about 3160, 02.03 about 3180, 02.04 about 3190, 02.05 about 3200, 02.06 about 3240, 03.00 about 3300, 04.00 about 3540</desc>
   <style>
     text { font-family: system-ui, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #666666; }
@@ -20,7 +20,7 @@
     }
   </style>
   <rect class="surface" width="800" height="380" rx="8"/>
-  <text class="title" x="20" y="32">Estimated Elo by version</text>
+  <text class="title" x="20" y="32">Elo Progression</text>
   <line class="grid" x1="60" y1="295.4" x2="776" y2="295.4"/>
   <text x="52" y="299.9" text-anchor="end">2,400</text>
   <line class="grid" x1="60" y1="218.3" x2="776" y2="218.3"/>
