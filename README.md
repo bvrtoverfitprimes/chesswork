@@ -167,7 +167,7 @@ I started Birbal over a short break in high school, without much prior experienc
 - Ethereal
 - Leela Chess Zero and its open training data
 - Lichess open database
-- Syzygy endgame tablebases
+- Syzygy endgame tablebases (used to train the endgame network)
 - Computer Chess Rating Lists (CCRL)
 - fastchess
 
