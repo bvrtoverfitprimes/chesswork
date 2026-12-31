@@ -3,7 +3,8 @@
 #include <emscripten.h>
 
 std::string moveName(const Board& board, Move move) {
-    const int from = move.from(), to = move.to();
+    const int from = move.from();
+    const int to = move.to();
     const Piece piece = board.squares[from];
     std::string name;
     if (move.kind() == Castle) name = to > from ? "O-O" : "O-O-O";
@@ -11,12 +12,14 @@ std::string moveName(const Board& board, Move move) {
         const bool captures = board.captured(move) != Empty;
         if (piece != Pawn) {
             name = char(std::toupper(pieceLetters[piece]));
-            bool shared = false, sameFile = false, sameRank = false;
+            bool shared = false;
+            bool sameFile = false;
+            bool sameRank = false;
             for (Move other : board.moves()) {
                 if (other.to() != to || other.from() == from || board.squares[other.from()] != piece) continue;
                 shared = true;
-                sameFile |= other.from() % 8 == from % 8;
-                sameRank |= other.from() / 8 == from / 8;
+                sameFile |= fileOf(other.from()) == fileOf(from);
+                sameRank |= rankOf(other.from()) == rankOf(from);
             }
             if (shared && (!sameFile || sameRank)) name += squareName(from)[0];
             if (sameFile) name += squareName(from)[1];
@@ -24,8 +27,11 @@ std::string moveName(const Board& board, Move move) {
         else if (captures) name = squareName(from)[0];
         if (captures) name += 'x';
         name += squareName(to);
-        if (move.kind() == Promotion) name += std::string("=") + char(std::toupper(pieceLetters[move.promotion()]));
+        if (move.kind() == Promotion) {
+            name += std::string("=") + char(std::toupper(pieceLetters[move.promotion()]));
+        }
     }
+
     Board next = board;
     next.play(move);
     if (next.inCheck()) name += next.moves().size ? '+' : '#';
@@ -34,8 +40,13 @@ std::string moveName(const Board& board, Move move) {
 
 std::string result(const Game& game) {
     const Board& board = game.board;
-    if (!board.moves().size) return !board.inCheck() ? "1/2-1/2" : board.turn == White ? "0-1" : "1-0";
-    const Bitboard minors = board.pieces[Knight] | board.pieces[Bishop], bishops = board.pieces[Bishop];
+    if (!board.moves().size) {
+        if (!board.inCheck()) return "1/2-1/2";
+        return board.turn == White ? "0-1" : "1-0";
+    }
+
+    const Bitboard bishops = board.pieces[Bishop];
+    const Bitboard minors = board.pieces[Knight] | bishops;
     const bool onlyMinors = !(board.pieces[Pawn] | board.pieces[Rook] | board.pieces[Queen]);
     const bool oneColour = !(bishops & darkSquares) || !(bishops & ~darkSquares);
     const bool bare = onlyMinors && (std::popcount(minors) <= 1 || (!board.pieces[Knight] && oneColour));
@@ -58,7 +69,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* inspect(const char* position) {
     for (int square = 0; square < 64; ++square) {
         const Piece piece = game.board.squares[square];
         const bool white = game.board.colors[White] & bit(square);
-        answer += piece == Empty ? '.' : white ? char(std::toupper(pieceLetters[piece])) : pieceLetters[piece];
+        if (piece == Empty) answer += '.';
+        else answer += white ? char(std::toupper(pieceLetters[piece])) : pieceLetters[piece];
     }
     answer += game.board.turn == White ? "\nw\n" : "\nb\n";
     answer += game.board.inCheck() ? "check\n" : "\n";
@@ -71,8 +83,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* nameMove(const char* position, const
     static std::string answer;
     const Game game = load(position);
     answer = text;
-    for (Move move : game.board.moves())
+    for (Move move : game.board.moves()) {
         if (move.text() == text) answer = moveName(game.board, move);
+    }
     return answer.c_str();
 }
 
@@ -82,8 +95,7 @@ extern "C" const char* think(const char* position, int milliseconds, int lineCou
     static Search search;
     search.stopped = false;
     Limits limits;
-    limits.soft = milliseconds;
-    limits.hard = 3 * milliseconds;
+    limits.fixed = 2 * milliseconds;
     search.think(game.board, game.keys, limits, lineCount);
     answer = std::to_string(search.depthReached) + '\n';
     for (const Line& line : search.lines) {

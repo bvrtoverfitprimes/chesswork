@@ -16,7 +16,7 @@ endif
 EXE = birbal$(SUFFIX)
 
 $(EXE): src/main.cpp $(SOURCES)
-	$(CXX) $(FLAGS) -march=$(TARGET_$(ARCH)) -Wa,-mbranches-within-32B-boundaries -static src/main.cpp -o $@
+	$(CXX) $(FLAGS) -march=$(TARGET_$(ARCH)) -Wa,-mbranches-within-32B-boundaries -Wa,-muse-unaligned-vector-move -static src/main.cpp -o $@
 
 web: web/birbal.js
 

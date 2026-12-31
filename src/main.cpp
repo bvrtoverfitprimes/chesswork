@@ -1,6 +1,8 @@
 #include "engine.h"
 
-constexpr int defaultReserve = 30, maxReserve = 5000, maxMegabytes = 16384;
+constexpr int defaultReserve = 30;
+constexpr int maxReserve = 5000;
+constexpr int maxMegabytes = 16384;
 
 constexpr int benchDepth = 13;
 constexpr const char* benchPositions[] = {
@@ -15,6 +17,13 @@ constexpr const char* benchPositions[] = {
     "8/8/4k3/3n4/8/3BK3/4P3/8 w - - 0 1",
 };
 
+std::string spin(const std::string& name, int usual, int least, int most) {
+    return "option name " + name + " type spin"
+         + " default " + std::to_string(usual)
+         + " min " + std::to_string(least)
+         + " max " + std::to_string(most);
+}
+
 void bench(Search& search) {
     std::uint64_t nodes = 0;
     const auto start = std::chrono::steady_clock::now();
@@ -27,9 +36,12 @@ void bench(Search& search) {
         search.think(board, {board.key}, limits);
         nodes += search.searched();
     }
-    const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    const auto passed = std::chrono::steady_clock::now() - start;
+    const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(passed).count();
     search.reset();
-    say(std::to_string(nodes) + " nodes " + std::to_string(nodes * 1000 / std::max<std::uint64_t>(time, 1)) + " nps");
+
+    const std::uint64_t speed = nodes * 1000 / std::max<std::uint64_t>(time, 1);
+    say(std::to_string(nodes) + " nodes " + std::to_string(speed) + " nps");
 }
 
 int main(int count, char** words) {
@@ -48,14 +60,18 @@ int main(int count, char** words) {
     for (int i = 1; i < count; ++i) text += std::string(words[i]) + ' ';
     std::istringstream given(text + "\nquit\n");
     std::istream& source = count > 1 ? given : std::cin;
+
     while (std::getline(source, text)) {
         std::istringstream input(text);
         std::string command;
         input >> command;
+
         if (command == "uci") {
-            say("id name Birbal 04.00\nid author Himaghna\noption name Hash type spin default " + std::to_string(tableMegabytes)
-                + " min 1 max " + std::to_string(maxMegabytes) + "\noption name Threads type spin default 1 min 1 max 1\noption name Move Overhead type spin default "
-                + std::to_string(defaultReserve) + " min 0 max " + std::to_string(maxReserve) + "\nuciok");
+            say("id name Birbal 04.02\nid author Himaghna");
+            say(spin("Hash", tableMegabytes, 1, maxMegabytes));
+            say(spin("Threads", 1, 1, 1));
+            say(spin("Move Overhead", defaultReserve, 0, maxReserve));
+            say("uciok");
         }
         else if (command == "setoption") {
             finish();
@@ -64,7 +80,9 @@ int main(int count, char** words) {
             while (input >> word && word != "value") name += word;
             int value = 0;
             if (!(input >> value)) continue;
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char letter) { return std::tolower(letter); });
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char letter) {
+                return std::tolower(letter);
+            });
             if (name == "hash") search.resize(std::clamp(value, 1, maxMegabytes));
             else if (name == "moveoverhead") reserve = std::clamp(value, 0, maxReserve);
         }

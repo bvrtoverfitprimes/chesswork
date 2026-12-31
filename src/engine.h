@@ -1,7 +1,7 @@
 #pragma once
 
 #include "brain.h"
-#include "endgame.h"
+#include "coda.h"
 
 #include <optional>
 #include <thread>
@@ -13,57 +13,99 @@ std::size_t pageMask;
 void observe(const Board& board);
 #endif
 
-constexpr float usualMiss = 45;
+constexpr Bitboard fileA = 0x0101010101010101ULL;
+
+Bitboard pawnControlOf(Color color, Bitboard pawns) {
+    const Bitboard west = pawns & ~fileA;
+    const Bitboard east = pawns & ~(fileA << 7);
+    return color == White ? west << 7 | east << 9 : west >> 9 | east >> 7;
+}
 
 Bitboard reachOf(const Board& board, Color color) {
     Bitboard reach = pawnControlOf(color, board.of(color, Pawn));
-    const Bitboard own = board.colors[color], all = board.occupied(), queens = board.pieces[Queen];
-    for (Bitboard knights = own & board.pieces[Knight]; knights;) reach |= knightAttacks[popLowest(knights)];
-    for (Bitboard sliders = own & (board.pieces[Bishop] | queens); sliders;) reach |= bishopAttacks(popLowest(sliders), all);
-    for (Bitboard sliders = own & (board.pieces[Rook] | queens); sliders;) reach |= rookAttacks(popLowest(sliders), all);
+    const Bitboard own = board.colors[color];
+    const Bitboard all = board.occupied();
+
+    Bitboard knights = own & board.pieces[Knight];
+    while (knights) reach |= knightAttacks[popLowest(knights)];
+
+    Bitboard diagonal = own & board.diagonalMovers();
+    while (diagonal) reach |= bishopAttacks(popLowest(diagonal), all);
+
+    Bitboard straight = own & board.straightMovers();
+    while (straight) reach |= rookAttacks(popLowest(straight), all);
+
     return reach | kingAttacks[board.king(color)];
+}
+
+constexpr int codaMen = 7;
+constexpr int exactMen = 5;
+
+constexpr float codaScale = 0.32f;
+constexpr float codaPull = 80;
+constexpr float codaLead = 150;
+constexpr float codaFloor = 0.2f;
+constexpr float codaSure = 0.97f;
+
+int stepsToQueen(const Board& board) {
+    int steps = 4 * std::popcount(board.occupied() & ~board.pieces[Pawn] & ~board.pieces[King]);
+    Bitboard pawns = board.pieces[Pawn];
+    while (pawns) {
+        const int square = popLowest(pawns);
+        const bool white = board.colors[White] & bit(square);
+        steps += 5 + (white ? 7 - rankOf(square) : rankOf(square));
+    }
+    return steps;
+}
+
+int codaScore(const Board& board, const Bitboard* reach) {
+    const auto [win, draw, loss, pull, away] = coda.judge(board, reach);
+    const float lead = win - loss;
+    const float sure = std::abs(lead);
+    const float fair = std::clamp(win + draw / 2, 0.004f, 0.996f);
+    const float agreed = (pull > 0) == (lead > 0) ? std::max(sure, codaFloor) : codaFloor;
+    const float tug = std::copysign(std::expm1(std::min(std::abs(pull), 3.8f)), pull);
+    const float odds = 400 * std::log10(fair / (1 - fair));
+    const int score = int(odds * codaScale + lead * codaLead + tug * codaPull * agreed);
+    if (std::popcount(board.occupied()) > exactMen || sure <= codaSure) return score;
+
+    const float trust = std::min((sure - codaSure) * 100, 1.0f);
+    const float plies = std::expm1(std::clamp(away, 0.0f, 1.05f) * std::log(101.0f));
+    const float progress = winning + 15 * (100 - plies) + 300 * (33 - stepsToQueen(board));
+    return int(score * (1 - trust) + trust * lead * progress);
+}
+
+bool settled(const Board& board, int score) {
+    return std::abs(score) >= winning && std::popcount(board.occupied()) <= exactMen;
 }
 
 int evaluate(const Board& board, int ply) {
     CachedScore& cached = pages[board.key & pageMask].scoreOf(board.key);
-    if (cached.key != board.key) {
+    if (cached.key == board.key) return cached.score;
+
 #ifdef TRAINING
-        observe(board);
+    observe(board);
 #endif
-        const int people = std::popcount(board.occupied());
-        if (people > netMen) {
-            const Bitboard reach[] = {reachOf(board, White), reachOf(board, Black)};
-            const int score = brain.score(board, ply);
-            auto ratio = [&](int side) { return std::int16_t(std::clamp(64 * 100 * brain.misses[side] / usualMiss, 0.f, 512.f)); };
-            cached = {board.key, score, {ratio(0), ratio(1)}, {reach[White], reach[Black]}};
-            return score;
-        }
-        Evaluation evaluation(board);
-        polisher.misses[0] = Polisher::doubtMean[0], polisher.misses[1] = Polisher::doubtMean[1];
-        int score = evaluation.run();
-        auto ratio = [&](int side) { return std::int16_t(std::clamp(64 * polisher.misses[side] / Polisher::doubtMean[side], 0.f, 512.f)); };
-        const int men = std::popcount(board.occupied());
-        if (men > 2 && men <= netMen) polisher.misses[0] = Polisher::doubtMean[0], polisher.misses[1] = Polisher::doubtMean[1];
-        if (men > 2 && men <= netMen) score = endgameScore(board, evaluation.attacks, score);
-        cached = {board.key, score, {ratio(0), ratio(1)}, {evaluation.attacks[White], evaluation.attacks[Black]}};
+
+    Bitboard reach[2] = {};
+    const int men = std::popcount(board.occupied());
+    if (men <= codaMen) {
+        reach[White] = reachOf(board, White);
+        reach[Black] = reachOf(board, Black);
     }
-    return cached.score;
-}
 
-int unsure(const Board& board, int side) {
-    const CachedScore& cached = pages[board.key & pageMask].scoreOf(board.key);
-    return cached.key == board.key ? cached.misses[side] : 64;
-}
-
-Bitboard attackedBy(const Board& board, Color color) {
-    const CachedScore& cached = pages[board.key & pageMask].scoreOf(board.key);
-    return cached.key == board.key ? cached.attacks[color] : reachOf(board, color);
+    int score = 0;
+    if (men > codaMen) score = brain.score(board, ply);
+    else if (men > 2) score = codaScore(board, reach);
+    cached = {board.key, score};
+    return score;
 }
 
 std::uint64_t perft(const Board& board, int depth) {
     if (depth == 0) return 1;
     MoveList moves = board.moves();
     if (depth == 1) return moves.size;
+
     std::uint64_t nodes = 0;
     for (Move move : moves) {
         Board next = board;
@@ -80,8 +122,9 @@ struct Game {
     void set(std::istream& input) {
         std::string word, fen;
         input >> word;
-        if (word == "fen")
+        if (word == "fen") {
             while (input >> word && word != "moves") fen += word + ' ';
+        }
         else input >> word;
 
         if (!fen.empty() && !Board::legible(fen)) return;
@@ -105,30 +148,27 @@ struct Game {
 
 Limits parseLimits(std::istream& input, Color turn, int reserve) {
     Limits limits;
-    std::optional<std::int64_t> time;
-    std::int64_t increment = 0, movesToGo = 25;
+    std::int64_t left = 0;
     std::string word;
     while (input >> word) {
         if (word == "depth") input >> limits.depth;
         else if (word == "nodes") input >> limits.nodes;
-        else if (word == "movetime" && input >> limits.hard) limits.hard = std::max(limits.hard - reserve, limits.hard * 9 / 10);
-        else if (word == (turn == White ? "wtime" : "btime")) input >> time.emplace();
-        else if (word == (turn == White ? "winc" : "binc")) input >> increment;
-        else if (word == "movestogo") input >> movesToGo;
+        else if (word == "movetime" && input >> limits.fixed) {
+            limits.fixed = std::max(limits.fixed - reserve, limits.fixed * 9 / 10);
+        }
+        else if (word == (turn == White ? "wtime" : "btime") && input >> left) {
+            limits.time = std::max<std::int64_t>(left, 1);
+        }
+        else if (word == (turn == White ? "winc" : "binc")) input >> limits.increment;
+        else if (word == "movestogo") input >> limits.movesToGo;
     }
     limits.depth = std::clamp(limits.depth, 1, maxPly - 1);
-    if (time) {
-        const std::int64_t left = std::max<std::int64_t>(*time - reserve, 1);
-        limits.soft = std::min(left / std::clamp<std::int64_t>(movesToGo, 1, 25) + increment * 3 / 4, left / 2);
-        limits.hard = std::min(limits.soft * 5, left * 3 / 5);
-    }
+    limits.reserve = reserve;
     return limits;
 }
 
-
 void init() {
-    initEvaluation();
-    polisher.init();
+    coda.init();
     brain.init();
     initBoard();
 }
