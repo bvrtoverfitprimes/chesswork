@@ -2,14 +2,19 @@
   <img src="assets/logo.svg" alt="Birbal" width="260">
 </p>
 
-# Birbal
+<h1 align="center">Birbal</h1>
 
-"If you don't believe me, have it measured."
-
-— Birbal, c. 16th century
+<p align="center">
+  <i>"If you don't believe me, have it measured."</i>
+  <br>
+  — Birbal, c. 16th century
+</p>
 
 <br>
-Birbal is an open-source UCI chess engine written in C++. A serious amateur effort in computer chess combining custom search algorithms, NNUE-based evaluation, and experimental optimizations in pursuit of understanding.
+Birbal is an open-source UCI chess engine written in C++. A serious amateur effort in computer chess combining custom search algorithms, NNUE-based evaluation, and experimental optimizations in pursuit of learning something new.   
+
+<br> 
+  <br>
 
 Birbal runs as a standalone engine in any UCI-compatible chess GUI. It also runs in the browser through WebAssembly.
 
